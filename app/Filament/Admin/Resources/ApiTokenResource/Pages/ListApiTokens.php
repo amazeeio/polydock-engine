@@ -13,6 +13,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
 class ListApiTokens extends ListRecords
@@ -68,10 +69,11 @@ class ListApiTokens extends ListRecords
                 ->action(function (array $data): void {
                     /** @var User $user */
                     $user = User::query()->findOrFail($data['user_id']);
+                    $abilities = array_values(Arr::wrap($data['abilities']));
                     $expiresAt = empty($data['expires_at']) ? null : Carbon::parse((string) $data['expires_at']);
                     $token = $user->createToken(
                         name: (string) $data['token_name'],
-                        abilities: array_values($data['abilities']),
+                        abilities: $abilities,
                         expiresAt: $expiresAt,
                     );
 
@@ -81,7 +83,7 @@ class ListApiTokens extends ListRecords
                         ->withProperties([
                             'action' => 'filament.create_token',
                             'owner_email' => $user->email,
-                            'abilities' => array_values($data['abilities']),
+                            'abilities' => $abilities,
                             'expires_at' => $expiresAt?->toDateTimeString(),
                         ])
                         ->log('API token created (admin UI)');
