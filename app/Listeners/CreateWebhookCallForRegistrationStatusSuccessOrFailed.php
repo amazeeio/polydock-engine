@@ -77,7 +77,7 @@ class CreateWebhookCallForRegistrationStatusSuccessOrFailed
                             'user_group_id' => $event->registration->user_group_id,
                             'user_group' => $event->registration->userGroup->toArray(),
                             'trial_app_id' => $event->registration->polydock_store_app_id,
-                            'trial_app' => $event->registration->storeApp->toArray(),
+                            'trial_app' => $event->registration->storeApp?->toArray(),
                             'request_data' => $includeSensitive
                                 ? $event->registration->request_data
                                 : $event->registration->getWebhookSafeData('request_data', false),

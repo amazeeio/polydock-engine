@@ -1,10 +1,11 @@
 <?php
 
 use Illuminate\Support\Str;
+use Pdo\Mysql;
 
 $mysqlSslCaOption = extension_loaded('pdo_mysql')
-    ? (defined('Pdo\\Mysql::ATTR_SSL_CA')
-        ? constant('Pdo\\Mysql::ATTR_SSL_CA')
+    ? (defined(Mysql::class.'::ATTR_SSL_CA')
+        ? constant(Mysql::class.'::ATTR_SSL_CA')
         : (defined('PDO::MYSQL_ATTR_SSL_CA') ? constant('PDO::MYSQL_ATTR_SSL_CA') : null))
     : null;
 

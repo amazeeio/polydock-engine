@@ -15,10 +15,9 @@ class EnsureInstancesReadAbility
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $user = $request->user();
-        $token = $user?->currentAccessToken();
+        $token = $request->user()?->currentAccessToken();
 
-        if (! $user || ! $token) {
+        if ($token === null) {
             return response()->json([
                 'message' => 'API token is required.',
             ], Response::HTTP_UNAUTHORIZED);
