@@ -78,6 +78,10 @@ class UserRemoteRegistrationResource extends Resource
                         default => 'gray',
                     })
                     ->sortable(),
+                TextColumn::make('source')
+                    ->placeholder('Unknown')
+                    ->searchable()
+                    ->sortable(),
                 TextColumn::make('created_at')->dateTime()
                     ->sortable(),
             ])

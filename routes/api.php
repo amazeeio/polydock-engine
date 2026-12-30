@@ -33,7 +33,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
 
 Route::post('/register', [RegisterController::class, 'processRegister'])
     ->name('register.process')
-    ->middleware('throttle:register');
+    ->middleware(['throttle:register', 'registration.token']);
 Route::get('/register/{uuid}', [RegisterController::class, 'showRegister'])
     ->name('register.show')
     ->middleware('throttle:public-read');

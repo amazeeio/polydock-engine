@@ -186,6 +186,7 @@ class FormController extends Controller
                 'email' => $payload['email'],
                 'request_data' => $payload,
                 'status' => UserRemoteRegistrationStatusEnum::PENDING,
+                'source' => "form: {$formSlug}",
             ]);
 
             Log::info('Created UserRemoteRegistration via hosted form', [

@@ -36,6 +36,8 @@ class ViewUserRemoteRegistration extends ViewRecord
                                     ->label('Full Name'),
                                 TextEntry::make('userGroup.name')
                                     ->label('Group'),
+                                TextEntry::make('source')
+                                    ->placeholder('Unknown'),
                             ]),
                         Grid::make(3)
                             ->schema([

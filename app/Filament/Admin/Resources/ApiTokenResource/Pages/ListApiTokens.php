@@ -56,6 +56,7 @@ class ListApiTokens extends ListRecords
                         ->options([
                             'instances.read' => 'instances.read',
                             'instances.write' => 'instances.write',
+                            'registrations.create' => 'registrations.create (partner signups)',
                             '*' => '* (full access)',
                         ])
                         ->default(['instances.read'])
