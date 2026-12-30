@@ -253,6 +253,24 @@ class RegistrationGateTest extends TestCase
         self::assertNull($this->process($rejected)->polydock_app_instance_id);
     }
 
+    public function test_only_a_real_approval_skips_the_caps(): void
+    {
+        config(['polydock.registration.daily_cap' => 1]);
+        $this->signUp('alpha@example.com');
+
+        // request_data is caller-controlled, so its admin_created flag proves nothing.
+        $spoofed = $this->signUp('bravo@example.com');
+        $spoofed->request_data = [...$spoofed->request_data, 'admin_created' => true];
+        $spoofed->save();
+
+        self::assertTrue($this->process($spoofed)->isHeld());
+
+        $spoofed->approved_at = now();
+        $spoofed->save();
+
+        self::assertFalse($this->process($spoofed)->isHeld());
+    }
+
     public function test_an_admin_can_set_the_caps_of_a_token(): void
     {
         $token = PersonalAccessToken::query()->findOrFail($this->token(null));

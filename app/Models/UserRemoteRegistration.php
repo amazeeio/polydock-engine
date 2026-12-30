@@ -51,6 +51,7 @@ class UserRemoteRegistration extends Model
         'type',
         'source',
         'api_token_id',
+        'approved_at',
     ];
 
     /**

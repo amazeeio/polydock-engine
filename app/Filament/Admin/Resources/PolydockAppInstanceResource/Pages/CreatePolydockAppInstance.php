@@ -213,6 +213,9 @@ class CreatePolydockAppInstance extends Page
             $registration = UserRemoteRegistration::create([
                 'email' => $data['email'],
                 'request_data' => $requestData,
+                'source' => 'admin panel',
+                // Created by an admin on purpose: never held by the signup caps.
+                'approved_at' => now(),
             ]);
 
             Log::info('Created registration for admin-initiated instance', [
