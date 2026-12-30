@@ -40,22 +40,20 @@ class RegisterControllerTest extends TestCase
         $response->assertStatus(202);
 
         // THEN 'Processing register request' log must be redacted
-        Log::shouldHaveReceived('info')
-            ->with('Processing register request', \Mockery::on(fn ($context): bool => isset($context['request']['password'])
+        Log::shouldHaveReceived('info', ['Processing register request', \Mockery::on(fn ($context): bool => isset($context['request']['password'])
                 && $context['request']['password'] === SensitiveDataRedactor::REDACTED_VALUE
                 && isset($context['request']['api_key'])
-                && $context['request']['api_key'] === SensitiveDataRedactor::REDACTED_VALUE));
+                && $context['request']['api_key'] === SensitiveDataRedactor::REDACTED_VALUE)]);
 
         // AND 'User remote registration created' log must be redacted
-        Log::shouldHaveReceived('info')
-            ->with('User remote registration created', \Mockery::on(function (array $context): bool {
-                $reqData = $context['registration']['request_data'] ?? [];
+        Log::shouldHaveReceived('info', ['User remote registration created', \Mockery::on(function (array $context): bool {
+            $reqData = $context['registration']['request_data'] ?? [];
 
-                return isset($reqData['password'])
-                    && $reqData['password'] === SensitiveDataRedactor::REDACTED_VALUE
-                    && isset($reqData['api_key'])
-                    && $reqData['api_key'] === SensitiveDataRedactor::REDACTED_VALUE;
-            }));
+            return isset($reqData['password'])
+                && $reqData['password'] === SensitiveDataRedactor::REDACTED_VALUE
+                && isset($reqData['api_key'])
+                && $reqData['api_key'] === SensitiveDataRedactor::REDACTED_VALUE;
+        })]);
     }
 
     #[Test]
@@ -83,17 +81,16 @@ class RegisterControllerTest extends TestCase
         $response->assertStatus(200);
 
         // THEN 'Showing user remote registration' log must be redacted
-        Log::shouldHaveReceived('info')
-            ->with('Showing user remote registration', \Mockery::on(function (array $context): bool {
-                $registrationArray = $context['registration'] ?? [];
-                $reqData = $registrationArray['request_data'] ?? [];
-                $resData = $registrationArray['result_data'] ?? [];
+        Log::shouldHaveReceived('info', ['Showing user remote registration', \Mockery::on(function (array $context): bool {
+            $registrationArray = $context['registration'] ?? [];
+            $reqData = $registrationArray['request_data'] ?? [];
+            $resData = $registrationArray['result_data'] ?? [];
 
-                return isset($reqData['password'])
-                    && $reqData['password'] === SensitiveDataRedactor::REDACTED_VALUE
-                    && isset($resData['app_admin_password'])
-                    && $resData['app_admin_password'] === SensitiveDataRedactor::REDACTED_VALUE;
-            }));
+            return isset($reqData['password'])
+                && $reqData['password'] === SensitiveDataRedactor::REDACTED_VALUE
+                && isset($resData['app_admin_password'])
+                && $resData['app_admin_password'] === SensitiveDataRedactor::REDACTED_VALUE;
+        })]);
     }
 
     #[Test]

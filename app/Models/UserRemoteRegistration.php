@@ -107,8 +107,7 @@ class UserRemoteRegistration extends Model
      */
     public function storeApp(): BelongsTo
     {
-        return $this->belongsTo(PolydockStoreApp::class, 'polydock_store_app_id')
-            ->withDefault(null);
+        return $this->belongsTo(PolydockStoreApp::class, 'polydock_store_app_id');
     }
 
     /**

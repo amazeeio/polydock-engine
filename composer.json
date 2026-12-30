@@ -33,7 +33,7 @@
         "spatie/laravel-permission": "^8.0",
         "spatie/laravel-slack-alerts": "^1.9",
         "spatie/mjml-php": "^1.2",
-        "spatie/ssh": "^1.10"
+        "spatie/ssh": "^1.13.5"
     },
     "require-dev": {
         "driftingly/rector-laravel": "^2.5",

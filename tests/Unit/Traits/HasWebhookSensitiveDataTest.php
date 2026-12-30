@@ -83,7 +83,7 @@ class HasWebhookSensitiveDataTest extends TestCase
         ];
 
         $safe = $this->traitObject->getWebhookSafeData();
-
+        self::assertIsArray($safe);
         $this->assertSame('hunter2', $safe['lagoon-generate-app-admin-password']);
         $this->assertSame('admin', $safe['lagoon-generate-app-admin-username']);
         $this->assertSame('someone@example.com', $safe['user-email']);
@@ -101,7 +101,7 @@ class HasWebhookSensitiveDataTest extends TestCase
         ];
 
         $safe = $this->traitObject->getWebhookSafeData('data', false);
-
+        self::assertIsArray($safe);
         $this->assertArrayNotHasKey('lagoon-generate-app-admin-password', $safe);
         $this->assertArrayNotHasKey('lagoon-generate-app-admin-username', $safe);
         $this->assertSame('someone@example.com', $safe['user-email']);

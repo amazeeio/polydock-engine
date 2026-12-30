@@ -353,7 +353,7 @@ class AuthenticatedApiTest extends TestCase
         ]);
 
         $response->assertCreated();
-        $this->assertArrayHasKey('uuid', $response->json('data'));
+        $response->assertJsonStructure(['data' => ['uuid']]);
 
         $newUser = User::where('email', $newEmail)->first();
         $this->assertNotNull($newUser);
