@@ -2,20 +2,27 @@
 
 namespace App\Filament\Admin\Resources;
 
+use App\Enums\RegistrationHoldReason;
+use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Enums\UserRemoteRegistrationType;
 use App\Filament\Admin\Resources\UserRemoteRegistrationResource\Pages\ListUserRemoteRegistrations;
 use App\Filament\Admin\Resources\UserRemoteRegistrationResource\Pages\ViewUserRemoteRegistration;
 use App\Models\PolydockStore;
 use App\Models\PolydockStoreApp;
 use App\Models\UserRemoteRegistration;
+use App\Services\RegistrationGate;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 use UnitEnum;
 
 class UserRemoteRegistrationResource extends Resource
@@ -78,6 +85,11 @@ class UserRemoteRegistrationResource extends Resource
                         default => 'gray',
                     })
                     ->sortable(),
+                TextColumn::make('held_reason')
+                    ->label('Held')
+                    ->badge()
+                    ->color('warning')
+                    ->state(fn (UserRemoteRegistration $record): ?RegistrationHoldReason => $record->isHeld() ? $record->held_reason : null),
                 TextColumn::make('source')
                     ->placeholder('Unknown')
                     ->searchable()
@@ -86,6 +98,9 @@ class UserRemoteRegistrationResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                Filter::make('held')
+                    ->label('Held for review')
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('held_at')->where('status', UserRemoteRegistrationStatusEnum::PENDING)),
                 SelectFilter::make('store_id')
                     ->label('Store')
                     ->options(fn () => PolydockStore::pluck('name', 'id'))
@@ -97,8 +112,37 @@ class UserRemoteRegistrationResource extends Resource
             ])
             ->recordActions([
                 ViewAction::make(),
+                Action::make('approve')
+                    ->icon('heroicon-o-check')
+                    ->color('success')
+                    ->visible(fn (UserRemoteRegistration $record): bool => $record->isHeld())
+                    ->requiresConfirmation()
+                    ->modalDescription('This creates the trial now, even if a cap is reached.')
+                    ->action(function (UserRemoteRegistration $record): void {
+                        app(RegistrationGate::class)->approve($record);
+                        self::audit($record, 'approve');
+                    }),
+                Action::make('reject')
+                    ->icon('heroicon-o-x-mark')
+                    ->color('danger')
+                    ->visible(fn (UserRemoteRegistration $record): bool => $record->isHeld())
+                    ->requiresConfirmation()
+                    ->modalDescription('No trial is created. The person is not emailed.')
+                    ->action(function (UserRemoteRegistration $record): void {
+                        app(RegistrationGate::class)->reject($record);
+                        self::audit($record, 'reject');
+                    }),
             ])
             ->toolbarActions([]);
+    }
+
+    private static function audit(UserRemoteRegistration $record, string $decision): void
+    {
+        activity('audit')
+            ->performedOn($record)
+            ->causedBy(Auth::user())
+            ->withProperties(['action' => "filament.registration_{$decision}"])
+            ->log("Held registration: {$decision} (admin UI)");
     }
 
     #[\Override]

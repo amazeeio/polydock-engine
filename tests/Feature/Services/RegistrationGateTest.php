@@ -1,0 +1,289 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Services;
+
+use App\Enums\RegistrationHoldReason;
+use App\Enums\UserRemoteRegistrationStatusEnum;
+use App\Filament\Admin\Resources\ApiTokenResource\Pages\ListApiTokens;
+use App\Filament\Admin\Resources\UserRemoteRegistrationResource\Pages\ListUserRemoteRegistrations;
+use App\Jobs\ProcessUserRemoteRegistration;
+use App\Models\PolydockAppInstance;
+use App\Models\PolydockStore;
+use App\Models\PolydockStoreApp;
+use App\Models\User;
+use App\Models\UserRemoteRegistration;
+use App\Services\RegistrationGate;
+use Database\Seeders\SuperAdminRoleSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
+use Laravel\Sanctum\PersonalAccessToken;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\SlackAlerts\Jobs\SendToSlackChannelJob;
+use Tests\TestCase;
+
+/**
+ * The gate is what stands between a signup flood and the shared clusters.
+ */
+class RegistrationGateTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private PolydockStoreApp $storeApp;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Queue::fake();
+        Cache::flush();
+
+        config([
+            'polydock.registration.daily_cap' => 0,
+            'polydock.registration.weekly_cap' => 0,
+            'polydock.registration.lookalike_days' => 0,
+        ]);
+
+        $this->storeApp = PolydockStoreApp::factory()->create([
+            'polydock_store_id' => PolydockStore::factory()->create()->id,
+            'available_for_trials' => true,
+        ]);
+    }
+
+    private function signUp(string $email, string $name = 'Unique Name', ?int $tokenId = null): UserRemoteRegistration
+    {
+        [$first, $last] = explode(' ', $name, 2);
+
+        $registration = UserRemoteRegistration::create([
+            'email' => $email,
+            'status' => UserRemoteRegistrationStatusEnum::PENDING,
+            'source' => 'api: partner',
+            'api_token_id' => $tokenId,
+            'request_data' => [
+                'register_type' => 'REQUEST_TRIAL',
+                'email' => $email,
+                'first_name' => $first,
+                'last_name' => $last,
+                'trial_app' => $this->storeApp->uuid,
+                'aup_and_privacy_acceptance' => 1,
+                'opt_in_to_product_updates' => 1,
+            ],
+        ]);
+
+        return $this->process($registration);
+    }
+
+    private function process(UserRemoteRegistration $registration): UserRemoteRegistration
+    {
+        new ProcessUserRemoteRegistration($registration)->handle();
+
+        return $registration->refresh();
+    }
+
+    public function test_signups_over_the_daily_cap_are_held_and_create_nothing(): void
+    {
+        config(['polydock.registration.daily_cap' => 2]);
+
+        $this->signUp('alpha@example.com');
+        $this->signUp('bravo@example.com');
+        $held = $this->signUp('charlie@example.com');
+
+        self::assertTrue($held->isHeld());
+        self::assertSame(RegistrationHoldReason::DAILY_CAP, $held->held_reason);
+        self::assertSame(2, PolydockAppInstance::count());
+        self::assertFalse(User::where('email', 'charlie@example.com')->exists());
+    }
+
+    public function test_the_weekly_cap_outlasts_the_day(): void
+    {
+        config(['polydock.registration.daily_cap' => 5, 'polydock.registration.weekly_cap' => 1]);
+
+        $this->signUp('alpha@example.com');
+        $this->travel(2)->days();
+
+        self::assertSame(RegistrationHoldReason::WEEKLY_CAP, $this->signUp('bravo@example.com')->held_reason);
+    }
+
+    public function test_a_held_signup_tells_the_caller_why_it_is_waiting(): void
+    {
+        config(['polydock.registration.daily_cap' => 1]);
+        $this->signUp('alpha@example.com');
+        $held = $this->signUp('bravo@example.com');
+
+        $this->getJson("/api/register/{$held->uuid}")
+            ->assertOk()
+            ->assertJsonPath('status', 'pending')
+            ->assertJsonPath('result_data.result_type', 'trial_delayed')
+            ->assertJsonPath('result_data.message', RegistrationGate::DELAYED_MESSAGE);
+    }
+
+    public function test_a_token_cap_only_limits_that_token(): void
+    {
+        $limited = $this->token(1);
+        $other = $this->token(null);
+
+        $this->signUp('alpha@example.com', tokenId: $limited);
+
+        self::assertSame(RegistrationHoldReason::TOKEN_DAILY_CAP, $this->signUp('bravo@example.com', tokenId: $limited)->held_reason);
+        self::assertNull($this->signUp('charlie@example.com', tokenId: $other)->held_at);
+    }
+
+    public function test_the_system_cap_applies_on_top_of_a_token_cap(): void
+    {
+        config(['polydock.registration.daily_cap' => 1]);
+        $token = $this->token(50);
+
+        $this->signUp('alpha@example.com');
+
+        self::assertSame(RegistrationHoldReason::DAILY_CAP, $this->signUp('bravo@example.com', tokenId: $token)->held_reason);
+    }
+
+    public function test_signups_from_a_revoked_token_wait_for_an_admin(): void
+    {
+        self::assertSame(RegistrationHoldReason::TOKEN_REVOKED, $this->signUp('alpha@example.com', tokenId: 999)->held_reason);
+    }
+
+    #[DataProvider('repeatSignups')]
+    public function test_repeat_signups_are_held(string $email, string $name): void
+    {
+        config(['polydock.registration.lookalike_days' => 30]);
+        $this->signUp('marta.k.2024@gmail.com', 'Marta Kowal');
+
+        self::assertSame(RegistrationHoldReason::LOOKALIKE, $this->signUp($email, $name)->held_reason);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function repeatSignups(): array
+    {
+        return [
+            'other digits' => ['marta.k.2025.7@gmail.com', 'Someone Else'],
+            'no dots' => ['martak@gmail.com', 'Someone Else'],
+            'plus tag' => ['marta.k.2024+two@googlemail.com', 'Someone Else'],
+            'same name' => ['different@example.com', 'marta  KOWAL'],
+        ];
+    }
+
+    #[DataProvider('differentSignups')]
+    public function test_different_people_are_not_held(string $email, string $name): void
+    {
+        config(['polydock.registration.lookalike_days' => 30]);
+        $this->signUp('marta.k.2024@gmail.com', 'Marta Kowal');
+        $this->signUp('anna1@example.com', 'Anna One');
+
+        self::assertNull($this->signUp($email, $name)->held_at);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function differentSignups(): array
+    {
+        return [
+            'same person again' => ['marta.k.2024@gmail.com', 'Marta Kowal'],
+            'other domain' => ['marta.k@example.com', 'Someone Else'],
+            'short name' => ['anna2@example.com', 'Anna Two'],
+            'digits only' => ['12345@example.com', 'Num Ber'],
+        ];
+    }
+
+    public function test_cap_holds_are_released_when_there_is_room_but_repeats_are_not(): void
+    {
+        config(['polydock.registration.daily_cap' => 1, 'polydock.registration.lookalike_days' => 30]);
+        $this->signUp('alpha@example.com', 'Al Pha');
+        $capped = $this->signUp('bravo@example.com', 'Bra Vo');
+        $repeat = $this->signUp('alpha2@example.com', 'Oth Er');
+
+        Queue::fake();
+        $this->artisan('polydock:release-held-registrations');
+        Queue::assertPushed(ProcessUserRemoteRegistration::class, 1);
+
+        self::assertTrue($this->process($capped)->isHeld());
+
+        $this->travel(25)->hours();
+        self::assertFalse($this->process($capped)->isHeld());
+        self::assertNotNull($capped->polydock_app_instance_id);
+        self::assertSame(RegistrationHoldReason::LOOKALIKE, $repeat->held_reason);
+    }
+
+    public function test_a_duplicate_job_does_not_create_a_second_instance(): void
+    {
+        $registration = $this->signUp('alpha@example.com');
+        $this->process($registration);
+
+        self::assertSame(1, PolydockAppInstance::count());
+    }
+
+    public function test_slack_is_alerted_once_per_flood(): void
+    {
+        config([
+            'polydock.registration.daily_cap' => 1,
+            'slack-alerts.webhook_urls.default' => 'https://hooks.slack.test/x',
+        ]);
+
+        foreach (['alpha', 'bravo', 'charlie', 'delta'] as $name) {
+            $this->signUp("{$name}@example.com");
+        }
+
+        Queue::assertPushed(SendToSlackChannelJob::class, 1);
+    }
+
+    public function test_an_admin_can_approve_past_the_cap_or_reject(): void
+    {
+        config(['polydock.registration.daily_cap' => 1]);
+        $this->signUp('alpha@example.com');
+        $approved = $this->signUp('bravo@example.com');
+        $rejected = $this->signUp('charlie@example.com');
+
+        $this->actingAsAdmin();
+
+        Livewire::test(ListUserRemoteRegistrations::class)
+            ->filterTable('held')
+            ->assertCanSeeTableRecords([$approved, $rejected])
+            ->callTableAction('approve', $approved)
+            ->callTableAction('reject', $rejected);
+
+        self::assertNotNull($this->process($approved)->polydock_app_instance_id);
+        self::assertSame(UserRemoteRegistrationStatusEnum::FAILED, $rejected->refresh()->status);
+        self::assertNull($this->process($rejected)->polydock_app_instance_id);
+    }
+
+    public function test_an_admin_can_set_the_caps_of_a_token(): void
+    {
+        $token = PersonalAccessToken::query()->findOrFail($this->token(null));
+        $this->actingAsAdmin();
+
+        Livewire::test(ListApiTokens::class)
+            ->callTableAction('registrationCaps', $token, ['daily_registration_cap' => 3, 'weekly_registration_cap' => 9])
+            ->assertHasNoTableActionErrors();
+
+        $this->assertDatabaseHas('personal_access_tokens', [
+            'id' => $token->id,
+            'daily_registration_cap' => 3,
+            'weekly_registration_cap' => 9,
+        ]);
+    }
+
+    private function token(?int $dailyCap): int
+    {
+        $token = User::factory()->create()->createToken('partner', ['registrations.create'])->accessToken;
+        $token->forceFill(['daily_registration_cap' => $dailyCap])->save();
+
+        return $token->id;
+    }
+
+    private function actingAsAdmin(): void
+    {
+        $this->seed(SuperAdminRoleSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('super_admin');
+        $admin->saveAppAuthenticationSecret('test-secret');
+        $this->actingAs($admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+    }
+}

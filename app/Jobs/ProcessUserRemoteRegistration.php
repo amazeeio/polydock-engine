@@ -13,6 +13,7 @@ use App\Models\UserGroup;
 use App\Models\UserRemoteRegistration;
 use App\Polydock\Core\Attributes\PolydockAppInstanceFields;
 use App\Services\PolydockAppClassDiscovery;
+use App\Services\RegistrationGate;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -73,6 +74,15 @@ class ProcessUserRemoteRegistration implements ShouldQueue
             $this->registration->getRequestValue('register_type'),
         );
         $this->registration->save();
+
+        // Before any user or group is created, so held spam leaves nothing behind.
+        if (
+            $this->registration->type === UserRemoteRegistrationType::REQUEST_TRIAL
+            && ! $this->registration->registerOnlyCaptures
+            && ! app(RegistrationGate::class)->admit($this->registration)
+        ) {
+            return;
+        }
 
         match ($this->registration->type) {
             UserRemoteRegistrationType::TEST_FAIL => $this->handleTestFail(),
