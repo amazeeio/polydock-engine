@@ -76,6 +76,10 @@ return [
         // Spread scheduled redeploys across this many minutes to avoid a herd.
         'schedule_jitter_minutes' => (int) env('POLYDOCK_DEPLOY_JITTER_MINUTES', 180),
     ],
+    'registration' => [
+        // POST /api/register has no captcha, so callers must send an API token.
+        'require_token' => (bool) env('POLYDOCK_REGISTER_REQUIRE_TOKEN', true),
+    ],
     'redirect_landing_page_to' => env('POLYDOCK_REDIRECT_LANDING_PAGE_TO', 'https://freedomtech.hosting/'),
     'register_only_captures' => env('POLYDOCK_REGISTER_ONLY_CAPTURES', false),
     'register_simulate_round_robin' => env('POLYDOCK_REGISTER_SIMULATE_ROUND_ROBIN', false),

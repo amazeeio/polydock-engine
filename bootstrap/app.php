@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Middleware\EnsureInstancesReadAbility;
 use App\Http\Middleware\EnsureInstancesWriteAbility;
+use App\Http\Middleware\EnsureRegistrationToken;
 use App\Http\Middleware\XRobotsTagNoIndex;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -32,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'instances.read.ability' => EnsureInstancesReadAbility::class,
             'instances.write.ability' => EnsureInstancesWriteAbility::class,
+            'registration.token' => EnsureRegistrationToken::class,
         ]);
 
         $middleware->redirectGuestsTo(fn (): null => null);

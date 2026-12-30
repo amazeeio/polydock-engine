@@ -3,6 +3,7 @@
 namespace Tests\Feature\Controllers\Api;
 
 use App\Enums\UserRemoteRegistrationStatusEnum;
+use App\Models\User;
 use App\Models\UserRemoteRegistration;
 use App\Support\SensitiveDataRedactor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,6 +14,13 @@ use Tests\TestCase;
 class RegisterControllerTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->withToken(User::factory()->create()->createToken('partner', ['registrations.create'])->plainTextToken);
+    }
 
     protected function tearDown(): void
     {

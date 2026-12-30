@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureRegistrationToken;
 use App\Models\PolydockAppInstance;
 use App\Models\UserRemoteRegistration;
 use App\Rules\BannedEmail;
@@ -15,6 +16,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class RegisterController extends Controller
 {
@@ -24,8 +27,6 @@ class RegisterController extends Controller
      * Store a newly created resource in storage.
      *
      * @tags Registration
-     *
-     * @unauthenticated
      *
      * @bodyParam email string required The email address of the user. Example: demo.user@example.com
      */
@@ -49,11 +50,16 @@ class RegisterController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
+        $token = $request->attributes->get(EnsureRegistrationToken::TOKEN_ATTRIBUTE);
+        $token = $token instanceof PersonalAccessToken ? $token : null;
+
         try {
             $registration = UserRemoteRegistration::create([
                 'email' => $request->input('email'),
                 'request_data' => $request->all(),
                 'status' => UserRemoteRegistrationStatusEnum::PENDING,
+                'source' => $token instanceof PersonalAccessToken ? Str::limit('api: '.$token->name, 250) : 'api',
+                'api_token_id' => $token?->id,
             ]);
         } catch (Exception $e) {
             Log::error('Error creating user remote registration', ['error' => $e->getMessage()]);

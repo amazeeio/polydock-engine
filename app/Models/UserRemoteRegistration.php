@@ -39,6 +39,8 @@ class UserRemoteRegistration extends Model
         'status',
         'uuid',
         'type',
+        'source',
+        'api_token_id',
     ];
 
     /**

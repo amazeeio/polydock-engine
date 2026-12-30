@@ -203,6 +203,8 @@ class FormControllerTest extends TestCase
         $this->assertDatabaseHas('user_remote_registrations', [
             'email' => 'john.doe@example.com',
             'status' => UserRemoteRegistrationStatusEnum::PENDING->value,
+            'source' => 'form: drupal-ai-demo',
+            'api_token_id' => null,
         ]);
 
         $registration = UserRemoteRegistration::first();
