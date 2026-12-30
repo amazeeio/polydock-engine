@@ -12,6 +12,18 @@ class EmailBlockerService
     private const string FILE_NAME = 'disposable_domains.json';
 
     /**
+     * Always blocked, on top of the downloaded list: aliasing/forwarding
+     * services that upstream deliberately leaves out. Mirrors
+     * custom-disposable-domains.txt in the identity repo.
+     */
+    private const array EXTRA_DOMAINS = [
+        'dynv6.net',
+        'mozmail.com',
+        'mozmail.org',
+        'duck.com',
+    ];
+
+    /**
      * @var array<array-key, true>|null
      */
     private ?array $disposableDomainsCache = null;
@@ -48,7 +60,7 @@ class EmailBlockerService
             $domainHierarchy = $this->getDomainHierarchy($domain);
 
             foreach ($domainHierarchy as $subDomain) {
-                if (isset($disposableDomains[$subDomain])) {
+                if (isset($disposableDomains[$subDomain]) || \in_array($subDomain, self::EXTRA_DOMAINS, true)) {
                     return new EmailBlockerResult(true, 'Disposable email address');
                 }
             }

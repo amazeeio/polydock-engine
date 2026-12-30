@@ -7,6 +7,7 @@ namespace Tests\Feature\Services;
 use App\Models\PolydockBannedPattern;
 use App\Services\EmailBlockerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
 /**
@@ -24,6 +25,7 @@ class EmailBlockerServiceTest extends TestCase
         parent::setUp();
         $this->domainsFile = storage_path('app/disposable_domains.json');
         @unlink($this->domainsFile);
+        $this->mockConsoleOutput = false;
     }
 
     protected function tearDown(): void
@@ -44,6 +46,20 @@ class EmailBlockerServiceTest extends TestCase
 
         $this->assertTrue($result->isBlocked());
         $this->assertSame('Invalid email format', $result->getReason());
+    }
+
+    public function test_aliasing_domains_are_blocked_without_a_downloaded_list(): void
+    {
+        self::assertTrue($this->service()->checkEmail('someone@duck.com')->isBlocked());
+        self::assertTrue($this->service()->checkEmail('someone@sub.mozmail.com')->isBlocked());
+        self::assertFalse($this->service()->checkEmail('someone@notduck.com')->isBlocked());
+    }
+
+    public function test_domain_list_refresh_is_scheduled(): void
+    {
+        Artisan::call('schedule:list');
+
+        self::assertStringContainsString('polydock:update-disposable-domains', Artisan::output());
     }
 
     public function test_exact_banned_pattern_blocks_with_its_reason(): void
