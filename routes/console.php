@@ -16,6 +16,12 @@ Schedule::command(RunHealthChecksCommand::class)
     ->withoutOverlapping()
     ->when(fn () => Schema::hasTable('health_check_result_history_items'));
 
+// ///// Disposable Email Domain List ///////
+Schedule::command('polydock:update-disposable-domains')
+    ->daily()
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // ///// Midtrial Emails ///////
 Schedule::command('polydock:dispatch-midtrial-emails')
     ->hourlyAt(5)
