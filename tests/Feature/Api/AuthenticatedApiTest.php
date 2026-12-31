@@ -8,18 +8,22 @@ use App\Events\PolydockAppInstanceStatusChanged;
 use App\Models\PolydockAppInstance;
 use App\Models\PolydockStore;
 use App\Models\PolydockStoreApp;
+use App\Models\RegistrationLimits;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Polydock\Apps\Generic\PolydockApp;
 use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Spatie\SlackAlerts\Jobs\SendToSlackChannelJob;
 use Tests\TestCase;
 
 class AuthenticatedApiTest extends TestCase
@@ -361,6 +365,34 @@ class AuthenticatedApiTest extends TestCase
 
         $instanceCount = PolydockAppInstance::where('user_group_id', $newUser->primaryGroups()->first()->id)->count();
         $this->assertEquals(1, $instanceCount);
+    }
+
+    public function test_each_token_can_only_create_a_capped_number_of_instances(): void
+    {
+        Queue::fake();
+        config(['polydock.registration.api_instance_daily_cap' => 1, 'slack-alerts.webhook_urls.default' => 'https://hooks.example.com/x']);
+        $create = function (string $token, array $payload = []): TestResponse {
+            $this->app['auth']->forgetGuards();
+
+            return $this->withToken($token)->postJson('/api/instance', [
+                'email' => $this->user->email,
+                'storeAppId' => $this->storeApp->uuid,
+                ...$payload,
+            ]);
+        };
+        $leaked = $this->user->createToken('leaked', ['instances.write'])->plainTextToken;
+        $other = $this->user->createToken('other', ['instances.write'])->plainTextToken;
+
+        $create($leaked, ['storeAppId' => 'unknown'])->assertUnprocessable();
+        $create($leaked)->assertCreated();
+        $create($leaked)->assertTooManyRequests()->assertHeader('Retry-After');
+        $create($leaked)->assertTooManyRequests();
+        $create($other)->assertCreated();
+        self::assertSame(2, PolydockAppInstance::count());
+        Queue::assertPushed(SendToSlackChannelJob::class, 1);
+
+        RegistrationLimits::create(['id' => 1, 'api_instance_daily_cap' => 0]);
+        $create($leaked)->assertCreated();
     }
 
     public function test_create_instance_with_group_name_creates_group_for_workspace_flow(): void

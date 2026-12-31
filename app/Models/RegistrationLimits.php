@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property int|null $daily_cap
  * @property int|null $weekly_cap
  * @property int|null $lookalike_days
+ * @property int|null $api_instance_daily_cap
+ * @property bool $signups_paused
  */
 class RegistrationLimits extends Model
 {
@@ -20,7 +22,9 @@ class RegistrationLimits extends Model
 
     protected $table = 'registration_limits';
 
-    protected $fillable = ['id', 'daily_cap', 'weekly_cap', 'lookalike_days'];
+    protected $fillable = ['id', 'daily_cap', 'weekly_cap', 'lookalike_days', 'api_instance_daily_cap', 'signups_paused'];
+
+    protected $attributes = ['signups_paused' => false];
 
     public static function current(): self
     {
@@ -28,7 +32,7 @@ class RegistrationLimits extends Model
     }
 
     /**
-     * @param  'daily_cap'|'weekly_cap'|'lookalike_days'  $limit
+     * @param  'daily_cap'|'weekly_cap'|'lookalike_days'|'api_instance_daily_cap'  $limit
      */
     public function effective(string $limit): int
     {
@@ -49,6 +53,8 @@ class RegistrationLimits extends Model
             'daily_cap' => 'integer',
             'weekly_cap' => 'integer',
             'lookalike_days' => 'integer',
+            'api_instance_daily_cap' => 'integer',
+            'signups_paused' => 'boolean',
         ];
     }
 }

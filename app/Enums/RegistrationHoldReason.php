@@ -8,6 +8,7 @@ use Filament\Support\Contracts\HasLabel;
 
 enum RegistrationHoldReason: string implements HasLabel
 {
+    case PAUSED = 'paused';
     case DAILY_CAP = 'daily_cap';
     case WEEKLY_CAP = 'weekly_cap';
     case TOKEN_DAILY_CAP = 'token_daily_cap';
@@ -19,6 +20,7 @@ enum RegistrationHoldReason: string implements HasLabel
     public function getLabel(): string
     {
         return match ($this) {
+            self::PAUSED => 'Signups are paused',
             self::DAILY_CAP => 'Daily cap reached',
             self::WEEKLY_CAP => 'Weekly cap reached',
             self::TOKEN_DAILY_CAP => 'Integration daily cap reached',
@@ -37,6 +39,7 @@ enum RegistrationHoldReason: string implements HasLabel
     public static function releasedAutomatically(): array
     {
         return [
+            self::PAUSED,
             self::DAILY_CAP,
             self::WEEKLY_CAP,
             self::TOKEN_DAILY_CAP,

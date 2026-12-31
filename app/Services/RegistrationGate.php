@@ -123,6 +123,12 @@ class RegistrationGate
 
     private function holdReason(UserRemoteRegistration $registration): ?RegistrationHoldReason
     {
+        $limits = RegistrationLimits::current();
+
+        if ($limits->signups_paused) {
+            return RegistrationHoldReason::PAUSED;
+        }
+
         if ($this->looksLikeRepeat($registration)) {
             return RegistrationHoldReason::LOOKALIKE;
         }
@@ -145,8 +151,8 @@ class RegistrationGate
             }
         }
 
-        $limits = RegistrationLimits::current();
-        $systemReasons = [RegistrationHoldReason::DAILY_CAP, RegistrationHoldReason::WEEKLY_CAP];
+        // Signups held by a pause came first, so they count as waiting too.
+        $systemReasons = [RegistrationHoldReason::PAUSED, RegistrationHoldReason::DAILY_CAP, RegistrationHoldReason::WEEKLY_CAP];
 
         if ($this->capReached($limits->effective('daily_cap'), now()->subDay(), $registration, $systemReasons)) {
             return RegistrationHoldReason::DAILY_CAP;

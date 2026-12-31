@@ -224,6 +224,7 @@ class FormControllerTest extends TestCase
 
         // Assert UserRemoteRegistration model was created
         $this->assertDatabaseHas('user_remote_registrations', [
+            'ip_address' => '127.0.0.1',
             'email' => 'john.doe@example.com',
             'status' => UserRemoteRegistrationStatusEnum::PENDING->value,
             'source' => 'form: drupal-ai-demo',

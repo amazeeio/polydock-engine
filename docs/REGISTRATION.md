@@ -33,6 +33,7 @@ A missing or invalid token returns `401`. A token without the ability returns
 To protect the shared clusters, Polydock limits how many trials signups can
 create. Extra signups are **held**, not lost. A signup is held when:
 
+- a super admin paused signups in **System > Settings**
 - the system-wide daily or weekly cap is reached
 - the integration's own cap is reached (set it with **Signup caps** on the token)
 - it looks like a repeat: a different email with the same name, or an email that
@@ -40,11 +41,12 @@ create. Extra signups are **held**, not lost. A signup is held when:
 - its token was revoked before it was processed
 
 Caps count trials created by signups in the last 24 hours and 7 days. Instances
-created through `POST /api/instance` do not count and are not limited.
+created through `POST /api/instance` do not count. They have their own cap per API token:
+requests over it get `429` with a `Retry-After` header, and Slack gets an alert.
 
 Slack gets one alert per reason and source every 6 hours.
 
-Signups held by a cap are retried every hour, oldest first. Repeats and revoked
+Signups held by a cap or a pause are retried every hour, oldest first. Repeats and revoked
 tokens wait for an admin: open **Users > Remote Registrations**, filter by
 **Held for review**, then select **Approve** or **Reject**. Approving ignores the
 caps.
@@ -67,7 +69,7 @@ frequent polling. Polydock emails them when the trial is ready.
 
 ## Settings
 
-A super admin can change the caps and the repeat check in **System >
+A super admin can pause signups and change the caps and the repeat check in **System >
 Settings**. Changes apply at once, without a deployment, and go in the audit log.
 A limit left empty there uses the variable below. After a change to a variable,
 redeploy.
@@ -78,4 +80,5 @@ redeploy.
 | `POLYDOCK_REGISTRATION_DAILY_CAP` | `10` | Trials per 24 hours. `0` is unlimited. |
 | `POLYDOCK_REGISTRATION_WEEKLY_CAP` | `25` | Trials per 7 days. `0` is unlimited. |
 | `POLYDOCK_REGISTRATION_LOOKALIKE_DAYS` | `30` | How far back to look for repeats. `0` turns the check off. |
+| `POLYDOCK_REGISTRATION_API_INSTANCE_DAILY_CAP` | `50` | Instances one API token may create through `POST /api/instance` in 24 hours. `0` is unlimited. |
 | `SLACK_ALERT_WEBHOOK` | none | Where alerts are sent. |

@@ -60,6 +60,8 @@ class RegisterController extends Controller
                 'status' => UserRemoteRegistrationStatusEnum::PENDING,
                 'source' => $token instanceof PersonalAccessToken ? Str::limit('api: '.$token->name, 250) : 'api',
                 'api_token_id' => $token?->id,
+                'ip_address' => $request->ip(),
+                'user_agent' => Str::limit((string) $request->userAgent(), 500, ''),
             ]);
         } catch (Exception $e) {
             Log::error('Error creating user remote registration', ['error' => $e->getMessage()]);

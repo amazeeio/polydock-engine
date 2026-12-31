@@ -61,12 +61,17 @@ class RegistrationTokenTest extends TestCase
     {
         $token = User::factory()->create()->createToken('aws-marketplace', ['registrations.create']);
 
-        $this->withToken($token->plainTextToken)->postJson('/api/register', self::PAYLOAD)->assertAccepted();
+        $this->withToken($token->plainTextToken)
+            ->postJson('/api/register', self::PAYLOAD, ['User-Agent' => str_repeat('a', 600)])
+            ->assertAccepted();
 
+        self::assertArrayNotHasKey('ip_address', UserRemoteRegistration::firstOrFail()->toArray());
         $this->assertDatabaseHas('user_remote_registrations', [
             'email' => 'someone@example.com',
             'source' => 'api: aws-marketplace',
             'api_token_id' => $token->accessToken->id,
+            'ip_address' => '127.0.0.1',
+            'user_agent' => str_repeat('a', 500),
         ]);
     }
 
