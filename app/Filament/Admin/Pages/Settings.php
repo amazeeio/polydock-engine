@@ -39,7 +39,7 @@ class Settings extends Page
     private const array ENVIRONMENT = [
         'Signups' => [
             'POLYDOCK_REGISTER_REQUIRE_TOKEN' => ['API signups need a token', 'polydock.registration.require_token'],
-            'RECAPTCHA_ENABLED' => ['reCAPTCHA on hosted forms', 'services.recaptcha.enabled'],
+            'RECAPTCHA_ENABLED' => ['reCAPTCHA on hosted forms', 'services.recaptcha.enabled', 'Always off on Lagoon environments that are not production.'],
             'POLYDOCK_REGISTER_ONLY_CAPTURES' => ['Only record signups, create no trials', 'polydock.register_only_captures'],
             'POLYDOCK_REGISTER_SIMULATE_ROUND_ROBIN' => ['Test mode: simulated results', 'polydock.register_simulate_round_robin'],
             'POLYDOCK_REGISTER_SIMULATE_ERROR' => ['Test mode: simulated errors', 'polydock.register_simulate_error'],
@@ -173,7 +173,8 @@ class Settings extends Page
 
     public function save(): void
     {
-        $limits = RegistrationLimits::current();
+        // Safe when two admins make the first save at the same time.
+        $limits = RegistrationLimits::query()->firstOrCreate(['id' => 1]);
         $old = $limits->only(self::LIMITS);
         $limits->fill($this->form->getState())->save();
 
