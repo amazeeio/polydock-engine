@@ -21,7 +21,9 @@ use App\Jobs\ProcessPolydockAppInstanceJobs\Upgrade\PreUpgradeJob;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Upgrade\UpgradeJob;
 use App\Mail\AppInstanceReadyMail;
 use App\Models\PolydockAppInstance;
+use App\Models\UserRemoteRegistration;
 use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -44,54 +46,12 @@ class ProcessPolydockAppInstanceStatusChange
         );
 
         if (in_array($event->appInstance->status, PolydockAppInstance::$completedStatuses)) {
-            if ($event->appInstance->remoteRegistration) {
-                $appInstance = $event->appInstance;
-                $event->appInstance->remoteRegistration->setResultValue('message', $appInstance->getStatusMessage());
+            $remoteRegistration = $event->appInstance->remoteRegistration;
 
-                if ($appInstance->getKeyValue('lagoon-generate-app-admin-username')) {
-                    $event->appInstance->remoteRegistration->setResultValue(
-                        'app_admin_username',
-                        $appInstance->getKeyValue('lagoon-generate-app-admin-username'),
-                    );
-                }
-
-                if ($appInstance->getKeyValue('lagoon-generate-app-admin-password')) {
-                    $event->appInstance->remoteRegistration->setResultValue(
-                        'app_admin_password',
-                        $appInstance->getKeyValue('lagoon-generate-app-admin-password'),
-                    );
-                }
-
-                if ($appInstance->getKeyValue('app-admin-api-key')) {
-                    $event->appInstance->remoteRegistration->setResultValue(
-                        'app_admin_api_key',
-                        $appInstance->getKeyValue('app-admin-api-key'),
-                    );
-                }
-
-                // Store user information in registration results
-                if ($appInstance->getKeyValue('user-first-name')) {
-                    $event->appInstance->remoteRegistration->setResultValue(
-                        'user_first_name',
-                        $appInstance->getKeyValue('user-first-name'),
-                    );
-                }
-
-                if ($appInstance->getKeyValue('user-last-name')) {
-                    $event->appInstance->remoteRegistration->setResultValue(
-                        'user_last_name',
-                        $appInstance->getKeyValue('user-last-name'),
-                    );
-                }
-
-                if ($appInstance->getKeyValue('user-email')) {
-                    $event->appInstance->remoteRegistration->setResultValue(
-                        'user_email',
-                        $appInstance->getKeyValue('user-email'),
-                    );
-                }
-
-                $event->appInstance->remoteRegistration->save();
+            if ($remoteRegistration) {
+                $remoteRegistration->setResultValue('message', $event->appInstance->getStatusMessage());
+                $this->copyLoginDetails($event->appInstance, $remoteRegistration);
+                $remoteRegistration->save();
             }
 
             ProgressToNextStageJob::dispatch($event->appInstance->id)
@@ -150,6 +110,29 @@ class ProcessPolydockAppInstanceStatusChange
         $job::dispatch($appInstance->id)->onQueue($queue);
     }
 
+    /**
+     * Copy the login and user details the instance has so far to the signup result.
+     */
+    private function copyLoginDetails(PolydockAppInstance $appInstance, UserRemoteRegistration $registration): void
+    {
+        $details = [
+            'app_admin_username' => 'lagoon-generate-app-admin-username',
+            'app_admin_password' => 'lagoon-generate-app-admin-password',
+            'app_admin_api_key' => 'app-admin-api-key',
+            'user_first_name' => 'user-first-name',
+            'user_last_name' => 'user-last-name',
+            'user_email' => 'user-email',
+        ];
+
+        foreach ($details as $resultKey => $instanceKey) {
+            $value = $appInstance->getKeyValue($instanceKey);
+
+            if (filled($value)) {
+                $registration->setResultValue($resultKey, $value);
+            }
+        }
+    }
+
     private function handleRunningHealthyClaimed(PolydockAppInstanceStatusChanged $event): void
     {
         $manualHookRerun = data_get($event->appInstance->data, 'manual_hook_rerun');
@@ -169,9 +152,18 @@ class ProcessPolydockAppInstanceStatusChange
             }
         }
 
-        if ($event->appInstance->remoteRegistration) {
-            $appInstance = $event->appInstance;
-            $remoteRegistration = $appInstance->remoteRegistration;
+        $appInstance = $event->appInstance;
+        $remoteRegistration = $appInstance->remoteRegistration;
+
+        if ($remoteRegistration) {
+            // A signup linked just as its instance became ready arrives here twice,
+            // from the status event and from ProcessUserRemoteRegistration.
+            if ($manualHookRerun === null && ! Cache::add("trial-ready:{$remoteRegistration->id}", true, 60)) {
+                return;
+            }
+
+            // Stages that completed before the signup was linked had nowhere to copy these.
+            $this->copyLoginDetails($appInstance, $remoteRegistration);
             $remoteRegistration->setResultValue('message', 'Your trial is ready.');
             $remoteRegistration->setResultValue('app_url', $appInstance->app_one_time_login_url);
             $remoteRegistration->status = UserRemoteRegistrationStatusEnum::SUCCESS;

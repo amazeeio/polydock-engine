@@ -6,6 +6,7 @@ namespace Tests\Feature\Services;
 
 use App\Enums\RegistrationHoldReason;
 use App\Enums\UserRemoteRegistrationStatusEnum;
+use App\Events\PolydockAppInstanceStatusChanged;
 use App\Filament\Admin\Resources\ApiTokenResource\Pages\ListApiTokens;
 use App\Filament\Admin\Resources\UserRemoteRegistrationResource\Pages\ListUserRemoteRegistrations;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Create\PreCreateJob;
@@ -295,9 +296,16 @@ class RegistrationGateTest extends TestCase
         Mail::fake();
         $registration = $this->signUp('alpha@example.com');
         $this->interrupt($registration);
+        $instance = PolydockAppInstance::query()->sole();
+        $instance->storeKeyValue('lagoon-generate-app-admin-username', 'trial-admin');
         PolydockAppInstance::query()->update(['status' => PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED]);
 
         self::assertSame(UserRemoteRegistrationStatusEnum::SUCCESS, $this->process($registration)->status);
+        self::assertSame('trial-admin', $registration->result_data['app_admin_username'] ?? null);
+
+        // The regular ready event arriving at the same moment must not mail again.
+        $instance->refresh();
+        event(new PolydockAppInstanceStatusChanged($instance, PolydockAppInstanceStatus::POLYDOCK_CLAIM_COMPLETED));
         Mail::assertQueued(AppInstanceReadyMail::class, 1);
     }
 
