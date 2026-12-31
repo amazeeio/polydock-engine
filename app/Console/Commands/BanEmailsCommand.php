@@ -104,6 +104,12 @@ class BanEmailsCommand extends BaseCommand
             }
         }
 
+        if ($instances->contains(fn (PolydockAppInstance $instance): bool => $instance->is_protected)) {
+            $this->error('Some of these app instances are protected. Nothing was changed.');
+
+            return 1;
+        }
+
         if ($isDryRun) {
             $this->info('DRY RUN: No modifications were made.');
 

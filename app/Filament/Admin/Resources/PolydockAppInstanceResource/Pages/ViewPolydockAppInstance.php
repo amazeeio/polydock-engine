@@ -366,14 +366,14 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->label('Delete Instance')
                 ->icon('heroicon-o-trash')
                 ->color('danger')
-                ->visible(function ($record): bool {
+                ->visible(function (PolydockAppInstance $record): bool {
                     // Hide once the instance is already being torn down or gone.
                     $alreadyTearingDown = array_merge(
                         PolydockAppInstance::$stageRemoveStatuses,
                         PolydockAppInstance::$stagePurgeStatuses,
                     );
 
-                    return ! in_array($record->status, $alreadyTearingDown, true);
+                    return ! in_array($record->status, $alreadyTearingDown, true) && ! $record->is_protected;
                 })
                 ->requiresConfirmation()
                 ->modalHeading('Delete this app instance?')

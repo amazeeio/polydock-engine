@@ -2,6 +2,7 @@
 
 namespace App\Polydock\Clients\Lagoon\ClientTraits;
 
+use App\Models\PolydockAppInstance;
 use App\Polydock\Clients\Lagoon\LagoonClientInitializeRequiredToInteractException;
 use App\Polydock\Clients\Lagoon\Ssh;
 
@@ -71,6 +72,8 @@ trait ProjectEnvironmentTrait
         string $deployBranch,
         array $buildVariables = []
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -124,6 +127,8 @@ trait ProjectEnvironmentTrait
         ?string $name = null,
         array $buildVariables = []
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected(...array_filter(array_column($environments, 'project'), is_string(...)));
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -431,6 +436,8 @@ trait ProjectEnvironmentTrait
         string $projectName,
         string $environmentName,
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -567,6 +574,8 @@ trait ProjectEnvironmentTrait
         string $containerName = 'cli',
         ?string $input = null
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if ($this->getDebug()) {
             echo "Executing command on project environment: {$projectName} {$environmentName} {$command}\n";
         }

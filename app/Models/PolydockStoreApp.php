@@ -398,6 +398,7 @@ class PolydockStoreApp extends Model
         return $this->instances()
             ->whereNull('user_group_id')
             ->whereNull('allocation_lock')
+            ->notProtected()
             ->where('status', PolydockAppInstanceStatus::RUNNING_HEALTHY_UNCLAIMED)
             ->orderBy('created_at');
     }

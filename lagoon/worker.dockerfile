@@ -20,4 +20,4 @@ ADD lagoon/worker-supervisord-polydock-poll-unallocated-instances.conf /etc/supe
 #######################################################
 # Run Supervisor
 #######################################################
-CMD ["supervisord", "--nodaemon", "--configuration", "/etc/supervisord.conf"]
+CMD ["/app/lagoon/workers/start-worker.sh"]
