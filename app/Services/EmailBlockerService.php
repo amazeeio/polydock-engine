@@ -156,9 +156,12 @@ class EmailBlockerService
             return;
         }
 
-        $result = @file_put_contents($path, $json);
+        // Swap the file in atomically: a signup that reads a half-written list
+        // would treat it as empty and let disposable addresses through.
+        $temporaryPath = $path.'.'.uniqid('', true).'.tmp';
 
-        if ($result === false) {
+        if (@file_put_contents($temporaryPath, $json) !== \strlen($json) || ! @rename($temporaryPath, $path)) {
+            @unlink($temporaryPath);
             Log::error('Failed to write disposable domains to storage.', ['path' => $path]);
         } else {
             $this->disposableDomainsCache = array_fill_keys($domains, true);

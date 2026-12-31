@@ -174,15 +174,24 @@ class UserGroup extends Model
         });
     }
 
-    public function getNewAppInstanceForThisApp(PolydockStoreApp $storeApp, ?string $name = null): PolydockAppInstance
-    {
-        return self::getNewAppInstanceForThisAppForThisGroup($storeApp, $this, $name);
+    public function getNewAppInstanceForThisApp(
+        PolydockStoreApp $storeApp,
+        ?string $name = null,
+        ?string $allocationKey = null,
+    ): PolydockAppInstance {
+        return self::getNewAppInstanceForThisAppForThisGroup($storeApp, $this, $name, $allocationKey);
     }
 
+    /**
+     * Pass an allocation key to make this safe to retry: a second call with the
+     * same key returns the instance the first call allocated. Calls with the
+     * same key must not run in parallel.
+     */
     public static function getNewAppInstanceForThisAppForThisGroup(
         PolydockStoreApp $storeApp,
         UserGroup $userGroup,
         ?string $name = null,
+        ?string $allocationKey = null,
     ): PolydockAppInstance {
         Log::info('Creating unallocated instance', [
             'app_id' => $storeApp->id,
@@ -190,11 +199,25 @@ class UserGroup extends Model
             'requested_name' => $name,
         ]);
 
-        $allocationLock = Str::uuid()->toString();
+        $allocationLock = $allocationKey ?? Str::uuid()->toString();
         $lockedInstance = null;
 
+        if ($allocationKey !== null) {
+            $lockedInstance = PolydockAppInstance::where('allocation_lock', $allocationKey)->first();
+
+            // Past these two statuses it is already being processed. In them, the
+            // interrupted call may not have queued the next step.
+            if ($lockedInstance?->status === PolydockAppInstanceStatus::NEW) {
+                $lockedInstance->setStatus(PolydockAppInstanceStatus::PENDING_PRE_CREATE)->save();
+            }
+
+            if ($lockedInstance !== null && $lockedInstance->status !== PolydockAppInstanceStatus::RUNNING_HEALTHY_UNCLAIMED) {
+                return $lockedInstance;
+            }
+        }
+
         // If no custom name is requested, attempt to grab an unallocated instance
-        if ($name === null) {
+        if ($name === null && $lockedInstance === null) {
             // Attempt to lock a single unallocated instance for this store app
             PolydockAppInstance::where('polydock_store_app_id', $storeApp->id)
                 ->whereNull('user_group_id')
@@ -243,14 +266,16 @@ class UserGroup extends Model
 
             return $lockedInstance;
         }
-        $appInstance = PolydockAppInstance::create([
+        $appInstance = new PolydockAppInstance([
             'name' => $name,
             'polydock_store_app_id' => $storeApp->id,
             'user_group_id' => $userGroup->id,
-            'allocation_lock' => $allocationLock,
             'status' => PolydockAppInstanceStatus::PENDING_PRE_CREATE,
             'config' => [], // Empty config for now
         ]);
+        // Not mass assignable, so it has to be set on its own.
+        $appInstance->allocation_lock = $allocationLock;
+        $appInstance->save();
         Log::info('Allocated app instance created for group', [
             'app_id' => $storeApp->id,
             'app_name' => $storeApp->name,

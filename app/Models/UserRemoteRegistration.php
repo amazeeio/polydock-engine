@@ -2,19 +2,29 @@
 
 namespace App\Models;
 
+use App\Enums\RegistrationHoldReason;
 use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Enums\UserRemoteRegistrationType;
 use App\Events\UserRemoteRegistrationCreated;
 use App\Events\UserRemoteRegistrationStatusChanged;
 use App\Support\SensitiveDataRedactor;
 use App\Traits\HasWebhookSensitiveData;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Override;
 
 /**
+ * @property Carbon|null $admitted_at
+ * @property Carbon|null $held_at
+ * @property Carbon|null $approved_at
+ * @property RegistrationHoldReason|null $held_reason
+ * @property int|null $api_token_id
+ * @property string|null $source
  * @property-read User|null $user
  * @property-read UserGroup|null $userGroup
  * @property-read PolydockStoreApp|null $storeApp
@@ -39,6 +49,9 @@ class UserRemoteRegistration extends Model
         'status',
         'uuid',
         'type',
+        'source',
+        'api_token_id',
+        'approved_at',
     ];
 
     /**
@@ -148,6 +161,23 @@ class UserRemoteRegistration extends Model
     }
 
     /**
+     * Waiting for capacity or for an admin (see App\Services\RegistrationGate).
+     */
+    public function isHeld(): bool
+    {
+        return $this->held_at !== null && $this->status === UserRemoteRegistrationStatusEnum::PENDING;
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function held(Builder $query): void
+    {
+        $query->whereNotNull('held_at')->where('status', UserRemoteRegistrationStatusEnum::PENDING);
+    }
+
+    /**
      * Get the route key for the model.
      *
      * @return string
@@ -215,6 +245,11 @@ class UserRemoteRegistration extends Model
             'request_data' => 'array',
             'result_data' => 'array',
             'polydock_store_app_id' => 'integer:nullable',
+            'api_token_id' => 'integer',
+            'admitted_at' => 'datetime',
+            'held_at' => 'datetime',
+            'approved_at' => 'datetime',
+            'held_reason' => RegistrationHoldReason::class,
         ];
     }
 }

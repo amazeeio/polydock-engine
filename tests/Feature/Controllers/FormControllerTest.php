@@ -177,6 +177,29 @@ class FormControllerTest extends TestCase
     }
 
     #[Test]
+    public function a_long_form_slug_still_fits_the_source_column(): void
+    {
+        $slug = str_repeat('a', 255);
+        $this->hostedForm->update(['slug' => $slug]);
+
+        $this->postJson("/f/{$slug}", [
+            'first_name' => 'John',
+            'last_name' => 'Doe',
+            'email' => 'john.doe@example.com',
+            'organization' => 'Acme Corp',
+            'job_title' => 'Web Developer',
+            'country' => 'United States',
+            'stage_in_ai_adoption' => 'just-curious',
+            'interest_in_drupal_ai' => 'General testing',
+            'trial_app' => $this->storeApp->uuid,
+            'recaptcha' => 'valid-mock-token',
+        ])->assertStatus(202);
+
+        // SQLite ignores column lengths, MySQL rejects anything over 255.
+        self::assertLessThanOrEqual(255, mb_strlen((string) UserRemoteRegistration::query()->sole()->source));
+    }
+
+    #[Test]
     public function it_successfully_submits_and_registers_user_trial(): void
     {
         $response = $this->postJson('/f/drupal-ai-demo', [
@@ -203,6 +226,8 @@ class FormControllerTest extends TestCase
         $this->assertDatabaseHas('user_remote_registrations', [
             'email' => 'john.doe@example.com',
             'status' => UserRemoteRegistrationStatusEnum::PENDING->value,
+            'source' => 'form: drupal-ai-demo',
+            'api_token_id' => null,
         ]);
 
         $registration = UserRemoteRegistration::first();

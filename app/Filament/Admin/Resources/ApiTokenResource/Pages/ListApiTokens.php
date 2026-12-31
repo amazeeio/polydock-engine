@@ -56,6 +56,7 @@ class ListApiTokens extends ListRecords
                         ->options([
                             'instances.read' => 'instances.read',
                             'instances.write' => 'instances.write',
+                            'registrations.create' => 'registrations.create (partner signups)',
                             '*' => '* (full access)',
                         ])
                         ->default(['instances.read'])
@@ -65,6 +66,7 @@ class ListApiTokens extends ListRecords
                     DateTimePicker::make('expires_at')
                         ->label('Expires at')
                         ->seconds(false),
+                    ...ApiTokenResource::registrationCapFields(),
                 ])
                 ->action(function (array $data): void {
                     /** @var User $user */
@@ -76,6 +78,11 @@ class ListApiTokens extends ListRecords
                         abilities: $abilities,
                         expiresAt: $expiresAt,
                     );
+
+                    $token->accessToken->forceFill([
+                        'daily_registration_cap' => $data['daily_registration_cap'] ?? null,
+                        'weekly_registration_cap' => $data['weekly_registration_cap'] ?? null,
+                    ])->save();
 
                     activity('audit')
                         ->performedOn($user)

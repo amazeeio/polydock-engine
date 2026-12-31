@@ -8,6 +8,7 @@ use App\Models\PolydockBannedPattern;
 use App\Services\EmailBlockerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
@@ -53,6 +54,21 @@ class EmailBlockerServiceTest extends TestCase
         self::assertTrue($this->service()->checkEmail('someone@duck.com')->isBlocked());
         self::assertTrue($this->service()->checkEmail('someone@sub.mozmail.com')->isBlocked());
         self::assertFalse($this->service()->checkEmail('someone@notduck.com')->isBlocked());
+    }
+
+    public function test_a_refresh_replaces_the_list_without_leftovers(): void
+    {
+        file_put_contents($this->domainsFile, '["old.example"]');
+        $before = fileinode($this->domainsFile);
+        Http::fake(['*' => Http::response(['throwaway.example'])]);
+
+        self::assertSame(1, $this->service()->updateDisposableDomains());
+
+        // A new inode means the file was swapped in, never written in place.
+        clearstatcache();
+        self::assertNotSame($before, fileinode($this->domainsFile));
+        self::assertTrue($this->service()->checkEmail('a@throwaway.example')->isBlocked());
+        self::assertSame([], glob($this->domainsFile.'.*.tmp'));
     }
 
     public function test_domain_list_refresh_is_scheduled(): void

@@ -76,6 +76,16 @@ return [
         // Spread scheduled redeploys across this many minutes to avoid a herd.
         'schedule_jitter_minutes' => (int) env('POLYDOCK_DEPLOY_JITTER_MINUTES', 180),
     ],
+    'registration' => [
+        // POST /api/register has no captcha, so callers must send an API token.
+        'require_token' => (bool) env('POLYDOCK_REGISTER_REQUIRE_TOKEN', true),
+        // Most trials that signups may create in any 24 hours / 7 days, across
+        // all forms and integrations. Extra signups are held. 0 = unlimited.
+        'daily_cap' => (int) env('POLYDOCK_REGISTRATION_DAILY_CAP', 10),
+        'weekly_cap' => (int) env('POLYDOCK_REGISTRATION_WEEKLY_CAP', 25),
+        // Hold signups resembling one admitted in this many days. 0 = off.
+        'lookalike_days' => (int) env('POLYDOCK_REGISTRATION_LOOKALIKE_DAYS', 30),
+    ],
     'redirect_landing_page_to' => env('POLYDOCK_REDIRECT_LANDING_PAGE_TO', 'https://freedomtech.hosting/'),
     'register_only_captures' => env('POLYDOCK_REGISTER_ONLY_CAPTURES', false),
     'register_simulate_round_robin' => env('POLYDOCK_REGISTER_SIMULATE_ROUND_ROBIN', false),

@@ -58,6 +58,12 @@ Schedule::command('polydock:dispatch-trial-complete-stage-removal')
     ->hourlyAt(15)
     ->withoutOverlapping();
 
+// ///// Signups held because a cap was reached ///////
+Schedule::command('polydock:release-held-registrations')
+    ->hourlyAt(20)
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // ///// Remove Unclaimed Instances ///////
 // Schedule::command('polydock:remove-unclaimed-instances --force --limit=5')
 //     ->hourly()
