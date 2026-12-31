@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\RegistrationHoldReason;
 use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Jobs\ProcessUserRemoteRegistration;
+use App\Models\RegistrationLimits;
 use App\Models\UserRemoteRegistration;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
@@ -144,13 +145,14 @@ class RegistrationGate
             }
         }
 
+        $limits = RegistrationLimits::current();
         $systemReasons = [RegistrationHoldReason::DAILY_CAP, RegistrationHoldReason::WEEKLY_CAP];
 
-        if ($this->capReached(config('polydock.registration.daily_cap'), now()->subDay(), $registration, $systemReasons)) {
+        if ($this->capReached($limits->effective('daily_cap'), now()->subDay(), $registration, $systemReasons)) {
             return RegistrationHoldReason::DAILY_CAP;
         }
 
-        if ($this->capReached(config('polydock.registration.weekly_cap'), now()->subWeek(), $registration, $systemReasons)) {
+        if ($this->capReached($limits->effective('weekly_cap'), now()->subWeek(), $registration, $systemReasons)) {
             return RegistrationHoldReason::WEEKLY_CAP;
         }
 
@@ -195,9 +197,9 @@ class RegistrationGate
      */
     private function looksLikeRepeat(UserRemoteRegistration $registration): bool
     {
-        $days = config('polydock.registration.lookalike_days');
+        $days = RegistrationLimits::current()->effective('lookalike_days');
 
-        if (! is_numeric($days) || (int) $days < 1) {
+        if ($days < 1) {
             return false;
         }
 
@@ -208,7 +210,7 @@ class RegistrationGate
         // ponytail: compares in PHP; the caps keep this list short. Store the
         // skeleton in an indexed column if signups reach thousands a month.
         return UserRemoteRegistration::query()
-            ->where('admitted_at', '>=', now()->subDays((int) $days))
+            ->where('admitted_at', '>=', now()->subDays($days))
             ->get(['id', 'email', 'request_data'])
             ->contains(function (UserRemoteRegistration $other) use ($email, $skeleton, $name): bool {
                 $otherEmail = mb_strtolower(trim($other->email));
