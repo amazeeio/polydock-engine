@@ -338,6 +338,7 @@ class PolydockStoreApp extends Model
         }
 
         return $this->instances()
+            ->notProtected()
             ->whereNull('user_group_id')
             ->where(function ($query): void {
                 $query->where('status', PolydockAppInstanceStatus::RUNNING_HEALTHY_UNCLAIMED)

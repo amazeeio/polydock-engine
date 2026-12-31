@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Filament\Admin\Resources\PolydockAppInstanceResource\Pages\ListPolydockAppInstances;
+use App\Filament\Admin\Resources\PolydockAppInstanceResource\Pages\ViewPolydockAppInstance;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Remove\RemoveJob;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Trial\ProcessTrialCompleteStageRemovalJob;
 use App\Models\PolydockAppInstance;
 use App\Models\PolydockStore;
 use App\Models\PolydockStoreApp;
 use App\Models\User;
+use App\Models\UserGroup;
 use App\Polydock\Clients\Lagoon\Client;
 use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
 use Closure;
@@ -21,6 +23,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Tests\TestCase;
@@ -55,13 +58,71 @@ class ProtectedInstancesTest extends TestCase
         return $instance;
     }
 
-    public function test_admins_can_protect_and_unprotect_selected_instances(): void
+    private function loginAsSuperAdmin(): void
     {
         Role::findOrCreate('super_admin', 'web');
         $admin = User::factory()->create();
         $admin->assignRole('super_admin');
         $this->actingAs($admin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
+    }
+
+    public function test_only_super_admins_can_remove_protection(): void
+    {
+        $editor = User::factory()->create();
+        foreach (['access_admin_panel', 'view_any_polydock_app_instance', 'update_polydock_app_instance'] as $permission) {
+            $editor->givePermissionTo(Permission::findOrCreate($permission, 'web'));
+        }
+        $this->actingAs($editor);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListPolydockAppInstances::class)
+            ->assertTableBulkActionVisible('protect')
+            ->assertTableBulkActionHidden('unprotect');
+    }
+
+    public function test_buttons_that_would_change_a_protected_instance_are_hidden(): void
+    {
+        $this->loginAsSuperAdmin();
+        $buttons = [
+            'trigger_deploy' => PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED,
+            'rerun_claim_hook' => PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED,
+            'delete_instance' => PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED,
+            'retry_failed_instance' => PolydockAppInstanceStatus::DEPLOY_FAILED,
+            'force_full_delete' => PolydockAppInstanceStatus::REMOVED,
+            'retry_purge' => PolydockAppInstanceStatus::PURGE_FAILED,
+        ];
+
+        foreach ($buttons as $button => $status) {
+            foreach ([true, false] as $protected) {
+                $instance = $this->makeInstance($protected, $status);
+                $instance->data = [...(array) $instance->data, 'lagoon-claim-script' => '/app/claim.sh'];
+                $instance->saveQuietly();
+                $page = Livewire::test(ViewPolydockAppInstance::class, ['record' => $instance->getRouteKey()]);
+                $protected ? $page->assertActionHidden($button) : $page->assertActionVisible($button);
+            }
+        }
+    }
+
+    public function test_a_protected_spare_instance_is_not_counted_or_handed_out(): void
+    {
+        $spare = $this->makeInstance(true, PolydockAppInstanceStatus::RUNNING_HEALTHY_UNCLAIMED);
+        $group = UserGroup::factory()->create();
+        self::assertSame(0, $spare->storeApp->unallocated_instances_count);
+
+        $given = UserGroup::getNewAppInstanceForThisAppForThisGroup($spare->storeApp, $group);
+
+        self::assertNotSame($spare->id, $given->id);
+        self::assertNull($spare->refresh()->user_group_id);
+
+        $spare->is_protected = false;
+        $spare->save();
+        self::assertSame($spare->id, UserGroup::getNewAppInstanceForThisAppForThisGroup($spare->storeApp, $group)->id);
+    }
+
+    public function test_admins_can_protect_and_unprotect_selected_instances(): void
+    {
+        $this->loginAsSuperAdmin();
         [$picked, $other] = [$this->makeInstance(false), $this->makeInstance(false)];
 
         Livewire::test(ListPolydockAppInstances::class)->callTableBulkAction('protect', [$picked]);
@@ -74,11 +135,7 @@ class ProtectedInstancesTest extends TestCase
 
     public function test_instances_can_be_filtered_by_creation_time(): void
     {
-        Role::findOrCreate('super_admin', 'web');
-        $admin = User::factory()->create();
-        $admin->assignRole('super_admin');
-        $this->actingAs($admin);
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->loginAsSuperAdmin();
         $old = $this->makeInstance(false);
         $this->travel(2)->days();
         $new = $this->makeInstance(false);

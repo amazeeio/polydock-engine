@@ -316,17 +316,21 @@ class PolydockAppInstanceResource extends Resource
                             ->send();
                     })
                     ->deselectRecordsAfterCompletion(),
-                self::protectionAction(true),
-                self::protectionAction(false),
+                self::protectionAction(protect: true),
+                self::protectionAction(protect: false),
             ]);
     }
 
+    /**
+     * The "Protect selected" action, or its opposite, which only super admins get.
+     */
     private static function protectionAction(bool $protect): BulkAction
     {
         return BulkAction::make($protect ? 'protect' : 'unprotect')
             ->label($protect ? 'Protect selected' : 'Remove protection')
             ->icon($protect ? 'heroicon-o-lock-closed' : 'heroicon-o-lock-open')
             ->color($protect ? 'warning' : 'danger')
+            ->visible(fn (): bool => $protect || (Auth::user()?->hasRole('super_admin') ?? false))
             ->authorizeIndividualRecords('update')
             ->requiresConfirmation()
             ->modalDescription($protect
