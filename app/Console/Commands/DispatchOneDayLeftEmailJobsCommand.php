@@ -34,6 +34,7 @@ class DispatchOneDayLeftEmailJobsCommand extends BaseCommand
 
         // Find eligible instances
         $eligibleInstances = PolydockAppInstance::query()
+            ->notProtected()
             ->with(['storeApp', 'userGroup.owners']) // Eager load relationships
             ->where('is_trial', true)
             ->whereHas('storeApp', function ($query): void {

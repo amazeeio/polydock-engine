@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Admin\Resources\UserGroupResource\RelationManagers;
 
 use App\Filament\Admin\Resources\PolydockAppInstanceResource;
+use App\Models\PolydockAppInstance;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -60,7 +61,8 @@ class AppInstancesRelationManager extends RelationManager
             ])
             ->recordActions([
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->hidden(fn (PolydockAppInstance $record): bool => $record->is_protected),
                 ViewAction::make()
                     ->url(fn ($record): string => PolydockAppInstanceResource::getUrl('view', ['record' => $record])),
             ])

@@ -37,6 +37,7 @@ class DispatchProjectPurgeJobsCommand extends BaseCommand
         // First, push instances that have exceeded the polling cap to PURGE_FAILED
         // so they stop being re-dispatched (admin must explicitly retry).
         $stuck = PolydockAppInstance::query()
+            ->notProtected()
             ->where('status', PolydockAppInstanceStatus::REMOVED)
             ->where('purge_attempts', '>=', $maxAttempts)
             ->get();
@@ -62,6 +63,7 @@ class DispatchProjectPurgeJobsCommand extends BaseCommand
 
         // Now find eligible candidates.
         $candidates = PolydockAppInstance::query()
+            ->notProtected()
             ->where('status', PolydockAppInstanceStatus::REMOVED)
             ->where('purge_attempts', '<', $maxAttempts)
             ->where(function ($query) use ($now): void {

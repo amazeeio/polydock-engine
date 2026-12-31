@@ -83,6 +83,7 @@ class RemoveStaleFailedInstancesCommand extends BaseCommand
         $cutoff = now()->subDays($days);
 
         $eligible = PolydockAppInstance::query()
+            ->notProtected()
             ->whereIn('status', array_merge($this->preRemovalFailedStatuses(), $this->removeStageFailedStatuses()))
             ->where(function (Builder $query) use ($cutoff): void {
                 $query->whereNull('user_group_id')

@@ -2,6 +2,7 @@
 
 namespace App\Polydock\Clients\Lagoon\ClientTraits;
 
+use App\Models\PolydockAppInstance;
 use App\Polydock\Clients\Lagoon\LagoonClientInitializeRequiredToInteractException;
 use App\Polydock\Clients\Lagoon\Ssh;
 
@@ -71,6 +72,8 @@ trait ProjectEnvironmentTrait
         string $deployBranch,
         array $buildVariables = []
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -112,7 +115,7 @@ trait ProjectEnvironmentTrait
     /**
      * Triggers a bulk deployment for multiple environments
      *
-     * @param  list<int|array<string, mixed>>  $environments  Array of environments to deploy. Each can be an environment ID (int) or an array with 'id' or 'project' and 'name'
+     * @param  list<array{project: string, name: string}>  $environments  Environments to deploy. IDs are not accepted, because protection is checked by project name
      * @param  string|null  $name  Optional name for the bulk deployment
      * @param  array<string, mixed>  $buildVariables  Optional build variables to apply to all deployments in the batch
      * @return array<string, mixed> Response from the API including the bulk deployment ID
@@ -124,6 +127,8 @@ trait ProjectEnvironmentTrait
         ?string $name = null,
         array $buildVariables = []
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected(...array_column($environments, 'project'));
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -132,30 +137,14 @@ trait ProjectEnvironmentTrait
 
         $envInputs = [];
         foreach ($environments as $env) {
-            if (is_numeric($env)) {
-                $envInputs[] = [
-                    'environment' => [
-                        'id' => (int) $env,
+            $envInputs[] = [
+                'environment' => [
+                    'name' => $env['name'],
+                    'project' => [
+                        'name' => $env['project'],
                     ],
-                ];
-            } elseif (is_array($env)) {
-                if (isset($env['id'])) {
-                    $envInputs[] = [
-                        'environment' => [
-                            'id' => (int) $env['id'],
-                        ],
-                    ];
-                } elseif (isset($env['project']) && isset($env['name'])) {
-                    $envInputs[] = [
-                        'environment' => [
-                            'name' => $env['name'],
-                            'project' => [
-                                'name' => $env['project'],
-                            ],
-                        ],
-                    ];
-                }
-            }
+                ],
+            ];
         }
 
         $input = [
@@ -431,6 +420,8 @@ trait ProjectEnvironmentTrait
         string $projectName,
         string $environmentName,
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -567,6 +558,8 @@ trait ProjectEnvironmentTrait
         string $containerName = 'cli',
         ?string $input = null
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if ($this->getDebug()) {
             echo "Executing command on project environment: {$projectName} {$environmentName} {$command}\n";
         }
