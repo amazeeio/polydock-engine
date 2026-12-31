@@ -10,6 +10,7 @@ use App\Models\UserRemoteRegistration;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -30,7 +31,7 @@ use UnitEnum;
  */
 class Settings extends Page
 {
-    private const array LIMITS = ['daily_cap', 'weekly_cap', 'lookalike_days'];
+    private const array LIMITS = ['daily_cap', 'weekly_cap', 'lookalike_days', 'api_instance_daily_cap', 'signups_paused'];
 
     /**
      * Section => variable => [label, config key, optional note]. Never add a
@@ -109,6 +110,12 @@ class Settings extends Page
         return $schema
             ->statePath('data')
             ->components([
+                Section::make('Pause signups')
+                    ->schema([
+                        Toggle::make('signups_paused')
+                            ->label('Hold all new signups')
+                            ->helperText('Applies to hosted forms and integrations. People are told their trial will take longer. When you turn this off, held signups are created within an hour, up to the caps. You can still approve one yourself.'),
+                    ]),
                 Section::make('Signup caps')
                     ->description('The most trials that signups can create, across all hosted forms and integrations. Signups over a cap are held and created later. To limit one integration, use Signup caps on its API token.')
                     ->columns(2)
@@ -124,6 +131,12 @@ class Settings extends Page
                         $this->limitField('lookalike_days', 'Days to look back')
                             ->maxValue(365)
                             ->helperText('0 turns the check off.'),
+                    ]),
+                Section::make('Instances created through the API')
+                    ->description('For POST /api/instance, which the signup caps and the pause do not cover. Requests over the cap are refused, not held.')
+                    ->schema([
+                        $this->limitField('api_instance_daily_cap', 'Per API token, per 24 hours')
+                            ->helperText('0 is unlimited.'),
                     ]),
             ]);
     }
@@ -212,7 +225,7 @@ class Settings extends Page
     }
 
     /**
-     * @param  'daily_cap'|'weekly_cap'|'lookalike_days'  $name
+     * @param  'daily_cap'|'weekly_cap'|'lookalike_days'|'api_instance_daily_cap'  $name
      */
     private function limitField(string $name, string $label): TextInput
     {

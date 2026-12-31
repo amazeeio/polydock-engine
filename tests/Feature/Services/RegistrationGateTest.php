@@ -15,6 +15,7 @@ use App\Mail\AppInstanceReadyMail;
 use App\Models\PolydockAppInstance;
 use App\Models\PolydockStore;
 use App\Models\PolydockStoreApp;
+use App\Models\RegistrationLimits;
 use App\Models\User;
 use App\Models\UserRemoteRegistration;
 use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
@@ -125,6 +126,19 @@ class RegistrationGateTest extends TestCase
             ->assertJsonPath('status', 'pending')
             ->assertJsonPath('result_data.result_type', 'trial_delayed')
             ->assertJsonPath('result_data.message', RegistrationGate::DELAYED_MESSAGE);
+    }
+
+    public function test_a_signup_held_by_a_pause_keeps_its_place_under_the_token_cap(): void
+    {
+        $token = User::factory()->create()->createToken('partner', ['registrations.create'])->accessToken;
+        $token->forceFill(['daily_registration_cap' => 1])->save();
+        $limits = RegistrationLimits::create(['id' => 1, 'signups_paused' => true]);
+        $older = $this->signUp('alpha@example.com', tokenId: $token->id);
+        $limits->update(['signups_paused' => false]);
+
+        self::assertSame(RegistrationHoldReason::TOKEN_DAILY_CAP, $this->signUp('bravo@example.com', tokenId: $token->id)->held_reason);
+        Artisan::call('polydock:release-held-registrations');
+        self::assertFalse($older->refresh()->isHeld());
     }
 
     public function test_a_token_cap_only_limits_that_token(): void

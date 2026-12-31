@@ -25,6 +25,8 @@ use Override;
  * @property RegistrationHoldReason|null $held_reason
  * @property int|null $api_token_id
  * @property string|null $source
+ * @property string|null $ip_address
+ * @property string|null $user_agent
  * @property-read User|null $user
  * @property-read UserGroup|null $userGroup
  * @property-read PolydockStoreApp|null $storeApp
@@ -52,7 +54,16 @@ class UserRemoteRegistration extends Model
         'source',
         'api_token_id',
         'approved_at',
+        'ip_address',
+        'user_agent',
     ];
+
+    /**
+     * Personal data that must not reach the logs through toArray().
+     *
+     * @var list<string>
+     */
+    protected $hidden = ['ip_address', 'user_agent'];
 
     /**
      * The accessors to append to the model's array form.

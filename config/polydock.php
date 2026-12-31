@@ -86,6 +86,9 @@ return [
         'weekly_cap' => (int) env('POLYDOCK_REGISTRATION_WEEKLY_CAP', 25),
         // Hold signups resembling one admitted in this many days. 0 = off.
         'lookalike_days' => (int) env('POLYDOCK_REGISTRATION_LOOKALIKE_DAYS', 30),
+        // Most instances one API token may create through POST /api/instance in
+        // 24 hours, so a leaked token can't flood the clusters. 0 = unlimited.
+        'api_instance_daily_cap' => (int) env('POLYDOCK_REGISTRATION_API_INSTANCE_DAILY_CAP', 50),
     ],
     'redirect_landing_page_to' => env('POLYDOCK_REDIRECT_LANDING_PAGE_TO', 'https://freedomtech.hosting/'),
     'register_only_captures' => env('POLYDOCK_REGISTER_ONLY_CAPTURES', false),

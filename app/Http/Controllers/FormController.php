@@ -188,6 +188,8 @@ class FormController extends Controller
                 'request_data' => $payload,
                 'status' => UserRemoteRegistrationStatusEnum::PENDING,
                 'source' => Str::limit("form: {$formSlug}", 250),
+                'ip_address' => $request->ip(),
+                'user_agent' => Str::limit((string) $request->userAgent(), 500, ''),
             ]);
 
             Log::info('Created UserRemoteRegistration via hosted form', [

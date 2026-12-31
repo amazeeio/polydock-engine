@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Filament;
 
+use App\Enums\RegistrationHoldReason;
 use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Filament\Admin\Pages\Settings;
 use App\Models\RegistrationLimits;
@@ -13,6 +14,7 @@ use App\Services\RegistrationGate;
 use Database\Seeders\SuperAdminRoleSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -76,6 +78,30 @@ class SettingsTest extends TestCase
 
         self::assertFalse($this->signUp('marta.kowal1')->isHeld());
         self::assertTrue($this->signUp('marta.kowal2')->isHeld());
+    }
+
+    public function test_a_pause_holds_every_signup_until_it_is_lifted(): void
+    {
+        config(['polydock.registration.daily_cap' => 2]);
+        $this->actingAsAdmin();
+        $page = Livewire::test(Settings::class);
+        $page->fillForm(['signups_paused' => true])->call('save')->assertHasNoFormErrors();
+
+        [$first, $second, $approved] = [$this->signUp('alpha'), $this->signUp('bravo'), $this->signUp('charlie')];
+        self::assertSame(RegistrationHoldReason::PAUSED, $first->held_reason);
+
+        $gate = resolve(RegistrationGate::class);
+        $gate->approve($approved);
+        self::assertTrue($gate->admit($approved));
+        Artisan::call('polydock:release-held-registrations');
+        self::assertTrue($first->refresh()->isHeld());
+
+        $page->fillForm(['signups_paused' => false])->call('save')->assertHasNoFormErrors();
+        // One slot is left, and it belongs to the signup that waited longest.
+        self::assertTrue($this->signUp('delta')->isHeld());
+        Artisan::call('polydock:release-held-registrations');
+        self::assertFalse($first->refresh()->isHeld());
+        self::assertTrue($second->refresh()->isHeld());
     }
 
     public function test_environment_settings_are_shown_but_secrets_are_not(): void
