@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class FormController extends Controller
@@ -186,7 +187,7 @@ class FormController extends Controller
                 'email' => $payload['email'],
                 'request_data' => $payload,
                 'status' => UserRemoteRegistrationStatusEnum::PENDING,
-                'source' => "form: {$formSlug}",
+                'source' => Str::limit("form: {$formSlug}", 250),
             ]);
 
             Log::info('Created UserRemoteRegistration via hosted form', [

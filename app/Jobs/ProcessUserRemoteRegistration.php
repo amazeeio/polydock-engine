@@ -18,12 +18,16 @@ use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class ProcessUserRemoteRegistration implements ShouldQueue
 {
     use Queueable;
+
+    /** Matches the default Horizon job timeout. */
+    public const int LOCK_SECONDS = 600;
 
     /**
      * Required fields in the request data
@@ -49,6 +53,26 @@ class ProcessUserRemoteRegistration implements ShouldQueue
      * Execute the job.
      */
     public function handle(): void
+    {
+        // One worker per signup, so a duplicate job can't create a second
+        // instance. If a worker dies, the lock expires after the longest job
+        // time and polydock:release-held-registrations retries the signup.
+        $lock = Cache::lock('process-registration:'.$this->registration->id, self::LOCK_SECONDS);
+
+        if ($lock->get() !== true) {
+            Log::info('Registration is already being processed', ['registration_id' => $this->registration->id]);
+
+            return;
+        }
+
+        try {
+            $this->process();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function process(): void
     {
         Log::info('Starting to process user remote registration', [
             'registration_id' => $this->registration->id,
@@ -297,12 +321,14 @@ class ProcessUserRemoteRegistration implements ShouldQueue
                 $this->registration->setResultValue('message', 'Your trial is being created...');
 
                 $allocatedInstance = $this->registration->userGroup->getNewAppInstanceForThisApp($trialApp);
+
+                // Link it first: a retry must never allocate a second instance.
+                $this->registration->polydock_app_instance_id = $allocatedInstance->id;
+                $this->registration->save();
+
                 $allocatedInstance->is_trial = true;
                 $allocatedInstance->calculateAndSetTrialDates();
                 $allocatedInstance->save();
-
-                $this->registration->polydock_app_instance_id = $allocatedInstance->id;
-                $this->registration->save();
 
                 // Add user information to the app instance data
                 $allocatedInstance->storeKeyValue(

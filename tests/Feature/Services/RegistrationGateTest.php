@@ -18,6 +18,7 @@ use App\Services\RegistrationGate;
 use Database\Seeders\SuperAdminRoleSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -199,16 +200,51 @@ class RegistrationGateTest extends TestCase
         $capped = $this->signUp('bravo@example.com', 'Bra Vo');
         $repeat = $this->signUp('alpha2@example.com', 'Oth Er');
 
-        Queue::fake();
-        $this->artisan('polydock:release-held-registrations');
-        Queue::assertPushed(ProcessUserRemoteRegistration::class, 1);
-
-        self::assertTrue($this->process($capped)->isHeld());
+        $this->release();
+        self::assertTrue($capped->refresh()->isHeld());
 
         $this->travel(25)->hours();
-        self::assertFalse($this->process($capped)->isHeld());
-        self::assertNotNull($capped->polydock_app_instance_id);
-        self::assertSame(RegistrationHoldReason::LOOKALIKE, $repeat->held_reason);
+        $this->release();
+
+        self::assertNotNull($this->process($capped)->polydock_app_instance_id);
+        self::assertSame(RegistrationHoldReason::LOOKALIKE, $repeat->refresh()->held_reason);
+        self::assertTrue($repeat->isHeld());
+    }
+
+    public function test_the_oldest_waiting_signup_gets_the_free_slot(): void
+    {
+        config(['polydock.registration.daily_cap' => 1]);
+        $this->signUp('alpha@example.com');
+        $older = $this->signUp('bravo@example.com');
+        $newer = $this->signUp('charlie@example.com');
+
+        $this->travel(25)->hours();
+
+        // Neither a newer waiting signup nor a brand new one may jump the queue.
+        self::assertTrue($this->process($newer)->isHeld());
+        self::assertTrue($this->signUp('delta@example.com')->isHeld());
+
+        $this->release();
+
+        self::assertFalse($older->refresh()->isHeld());
+        self::assertTrue($newer->refresh()->isHeld());
+    }
+
+    public function test_a_full_integration_does_not_block_other_waiting_signups(): void
+    {
+        $full = $this->token(1);
+        $this->signUp('alpha@example.com', tokenId: $full);
+        $blocked = $this->signUp('bravo@example.com', tokenId: $full);
+
+        $other = $this->token(1);
+        $this->signUp('charlie@example.com', tokenId: $other);
+        $waiting = $this->signUp('delta@example.com', tokenId: $other);
+        PersonalAccessToken::query()->whereKey($other)->update(['daily_registration_cap' => 5]);
+
+        $this->release();
+
+        self::assertTrue($blocked->refresh()->isHeld());
+        self::assertFalse($waiting->refresh()->isHeld());
     }
 
     public function test_a_duplicate_job_does_not_create_a_second_instance(): void
@@ -216,6 +252,41 @@ class RegistrationGateTest extends TestCase
         $registration = $this->signUp('alpha@example.com');
         $this->process($registration);
 
+        self::assertSame(1, PolydockAppInstance::count());
+    }
+
+    public function test_only_one_worker_processes_a_signup_at_a_time(): void
+    {
+        config(['polydock.registration.daily_cap' => 1]);
+        $this->signUp('alpha@example.com');
+        $registration = $this->signUp('bravo@example.com');
+        resolve(RegistrationGate::class)->approve($registration);
+
+        $lock = Cache::lock('process-registration:'.$registration->id, 60);
+        $lock->get();
+        self::assertNull($this->process($registration)->polydock_app_instance_id);
+
+        $lock->release();
+        self::assertNotNull($this->process($registration)->polydock_app_instance_id);
+    }
+
+    public function test_an_interrupted_signup_is_finished_later_without_a_new_slot(): void
+    {
+        config(['polydock.registration.daily_cap' => 1]);
+        $registration = $this->signUp('alpha@example.com');
+
+        // As if the worker had died between admission and allocation.
+        $registration->forceFill([
+            'polydock_app_instance_id' => null,
+            'status' => UserRemoteRegistrationStatusEnum::PENDING,
+        ])->saveQuietly();
+        PolydockAppInstance::query()->forceDelete();
+
+        $this->travel(11)->minutes();
+        $this->release();
+        Queue::assertPushed(ProcessUserRemoteRegistration::class, 1);
+
+        self::assertNotNull($this->process($registration)->polydock_app_instance_id);
         self::assertSame(1, PolydockAppInstance::count());
     }
 
@@ -285,6 +356,12 @@ class RegistrationGateTest extends TestCase
             'daily_registration_cap' => 3,
             'weekly_registration_cap' => 9,
         ]);
+    }
+
+    private function release(): void
+    {
+        Queue::fake();
+        Artisan::call('polydock:release-held-registrations');
     }
 
     private function token(?int $dailyCap): int

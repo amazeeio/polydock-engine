@@ -37,8 +37,8 @@ class RegistrationGate
     private const int MIN_LOOKALIKE_LETTERS = 5;
 
     /**
-     * True when the caller must provision the trial. Each registration is
-     * admitted at most once, so a duplicate job can't create a second instance.
+     * True when the caller may provision the trial. Stays true for an admitted
+     * signup until its instance exists, so an interrupted job can be retried.
      */
     public function admit(UserRemoteRegistration $registration): bool
     {
@@ -90,10 +90,18 @@ class RegistrationGate
     {
         $registration->refresh();
 
-        if ($registration->admitted_at !== null || $registration->status === UserRemoteRegistrationStatusEnum::FAILED) {
+        if (
+            $registration->status !== UserRemoteRegistrationStatusEnum::PENDING
+            || $registration->polydock_app_instance_id !== null
+        ) {
             Log::info('Registration was already handled', ['registration_id' => $registration->id]);
 
             return false;
+        }
+
+        // Admitted before, but the job was interrupted: it already has its slot.
+        if ($registration->admitted_at !== null) {
+            return true;
         }
 
         $reason = $registration->approved_at === null ? $this->holdReason($registration) : null;
@@ -125,20 +133,24 @@ class RegistrationGate
                 return RegistrationHoldReason::TOKEN_REVOKED;
             }
 
-            if ($this->capReached($token->getAttribute('daily_registration_cap'), now()->subDay(), $registration->api_token_id)) {
+            $tokenReasons = [RegistrationHoldReason::TOKEN_DAILY_CAP, RegistrationHoldReason::TOKEN_WEEKLY_CAP];
+
+            if ($this->capReached($token->getAttribute('daily_registration_cap'), now()->subDay(), $registration, $tokenReasons, $registration->api_token_id)) {
                 return RegistrationHoldReason::TOKEN_DAILY_CAP;
             }
 
-            if ($this->capReached($token->getAttribute('weekly_registration_cap'), now()->subWeek(), $registration->api_token_id)) {
+            if ($this->capReached($token->getAttribute('weekly_registration_cap'), now()->subWeek(), $registration, $tokenReasons, $registration->api_token_id)) {
                 return RegistrationHoldReason::TOKEN_WEEKLY_CAP;
             }
         }
 
-        if ($this->capReached(config('polydock.registration.daily_cap'), now()->subDay())) {
+        $systemReasons = [RegistrationHoldReason::DAILY_CAP, RegistrationHoldReason::WEEKLY_CAP];
+
+        if ($this->capReached(config('polydock.registration.daily_cap'), now()->subDay(), $registration, $systemReasons)) {
             return RegistrationHoldReason::DAILY_CAP;
         }
 
-        if ($this->capReached(config('polydock.registration.weekly_cap'), now()->subWeek())) {
+        if ($this->capReached(config('polydock.registration.weekly_cap'), now()->subWeek(), $registration, $systemReasons)) {
             return RegistrationHoldReason::WEEKLY_CAP;
         }
 
@@ -146,18 +158,35 @@ class RegistrationGate
     }
 
     /**
-     * An empty or zero cap means unlimited.
+     * Whether the cap leaves no room for this signup. Older signups waiting for
+     * the same cap count too, so a newer one can't take their place. An empty
+     * or zero cap means unlimited.
+     *
+     * @param  list<RegistrationHoldReason>  $waitingReasons
      */
-    private function capReached(mixed $cap, Carbon $since, ?int $apiTokenId = null): bool
-    {
+    private function capReached(
+        mixed $cap,
+        Carbon $since,
+        UserRemoteRegistration $registration,
+        array $waitingReasons,
+        ?int $apiTokenId = null,
+    ): bool {
         if (! is_numeric($cap) || (int) $cap < 1) {
             return false;
         }
 
-        return UserRemoteRegistration::query()
-            ->where('admitted_at', '>=', $since)
-            ->when($apiTokenId !== null, fn ($query) => $query->where('api_token_id', $apiTokenId))
-            ->count() >= (int) $cap;
+        $scoped = fn () => UserRemoteRegistration::query()
+            ->when($apiTokenId !== null, fn ($query) => $query->where('api_token_id', $apiTokenId));
+
+        $admitted = $scoped()->where('admitted_at', '>=', $since)->count();
+        $waitingBefore = $scoped()
+            ->held()
+            ->whereNull('approved_at')
+            ->whereIn('held_reason', $waitingReasons)
+            ->where('id', '<', $registration->id)
+            ->count();
+
+        return $admitted + $waitingBefore >= (int) $cap;
     }
 
     /**
