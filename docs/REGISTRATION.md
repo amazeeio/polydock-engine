@@ -67,6 +67,11 @@ frequent polling. Polydock emails them when the trial is ready.
 
 ## Settings
 
+A super admin can change the caps and the repeat check in **System >
+Settings**. Changes apply at once, without a deployment, and go in the audit log.
+A limit left empty there uses the variable below. After a change to a variable,
+redeploy.
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `POLYDOCK_REGISTER_REQUIRE_TOKEN` | `true` | Set to `false` to accept requests without a token, as before. |

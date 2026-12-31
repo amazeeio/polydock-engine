@@ -79,6 +79,7 @@ return [
     'registration' => [
         // POST /api/register has no captcha, so callers must send an API token.
         'require_token' => (bool) env('POLYDOCK_REGISTER_REQUIRE_TOKEN', true),
+        // Defaults: System > Settings in the admin panel overrides the values below.
         // Most trials that signups may create in any 24 hours / 7 days, across
         // all forms and integrations. Extra signups are held. 0 = unlimited.
         'daily_cap' => (int) env('POLYDOCK_REGISTRATION_DAILY_CAP', 10),

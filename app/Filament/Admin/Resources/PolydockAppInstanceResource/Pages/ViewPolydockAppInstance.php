@@ -461,7 +461,7 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->requiresConfirmation()
                 ->modalDescription('Resets purge attempts and returns the instance to REMOVED with a fresh grace period before purge dispatch.')
                 ->action(function (PolydockAppInstance $record): void {
-                    $graceDays = (int) config('polydock.cleanup.purge_grace_days', 14);
+                    $graceDays = (int) config('polydock.cleanup.project_grace_period_days', 14);
                     $record->purge_attempts = 0;
                     $record->purge_failure_reason = null;
                     $record->purge_last_attempted_at = null;
