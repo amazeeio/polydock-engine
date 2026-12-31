@@ -6,6 +6,9 @@ namespace Tests\Feature;
 
 use App\Filament\Admin\Resources\PolydockAppInstanceResource\Pages\ListPolydockAppInstances;
 use App\Filament\Admin\Resources\PolydockAppInstanceResource\Pages\ViewPolydockAppInstance;
+use App\Filament\Admin\Resources\UserGroupResource\Pages\EditUserGroup;
+use App\Filament\Admin\Resources\UserGroupResource\Pages\ListUserGroups;
+use App\Filament\Admin\Resources\UserGroupResource\RelationManagers\AppInstancesRelationManager;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Purge\ProcessProjectPurgeJob;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Remove\RemoveJob;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Trial\ProcessTrialCompleteStageRemovalJob;
@@ -103,6 +106,31 @@ class ProtectedInstancesTest extends TestCase
                 $protected ? $page->assertActionHidden($button) : $page->assertActionVisible($button);
             }
         }
+    }
+
+    public function test_a_protected_instance_and_its_group_cannot_be_deleted(): void
+    {
+        $this->loginAsSuperAdmin();
+        $group = UserGroup::factory()->create();
+        [$held, $free] = [$this->makeInstance(true), $this->makeInstance(false)];
+        foreach ([$held, $free] as $instance) {
+            $instance->user_group_id = $group->id;
+            $instance->saveQuietly();
+        }
+
+        Livewire::test(AppInstancesRelationManager::class, ['ownerRecord' => $group, 'pageClass' => EditUserGroup::class])
+            ->assertTableActionHidden('delete', $held)
+            ->assertTableActionVisible('delete', $free)
+            ->callTableBulkAction('delete', [$held, $free]);
+        self::assertNotSoftDeleted($held);
+        self::assertSoftDeleted($free);
+
+        Livewire::test(EditUserGroup::class, ['record' => $group->getRouteKey()])->assertActionHidden('delete');
+        Livewire::test(ListUserGroups::class)->callTableBulkAction('delete', [$group]);
+        self::assertSame($group->id, $held->refresh()->user_group_id);
+
+        $held->setProtected(false);
+        self::assertTrue($group->delete());
     }
 
     public function test_a_protected_spare_instance_is_not_counted_or_handed_out(): void
@@ -256,7 +284,7 @@ class ProtectedInstancesTest extends TestCase
     public function test_the_lagoon_client_refuses_to_change_a_protected_project(Closure $change): void
     {
         $instance = $this->makeInstance(true);
-        $instance->delete();
+        $instance->deleteQuietly();
 
         $this->expectException(ConflictHttpException::class);
         $change(new Client(['ssh_private_key_file' => __FILE__]), $instance->name);

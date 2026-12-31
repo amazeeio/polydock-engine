@@ -465,8 +465,14 @@ class PolydockAppInstance extends Model implements PolydockAppInstanceInterface
         static::saving(function (self $instance): void {
             // Read from the database: this copy may have been loaded before the instance was protected.
             if ($instance->exists && $instance->isDirty('status') && self::isBlockedWhileProtected($instance->status)
-                && self::withTrashed()->whereKey($instance->id)->where('is_protected', true)->lockForUpdate()->first() !== null) {
+                && $instance->isProtectedInDatabase()) {
                 throw new ConflictHttpException("App instance {$instance->id} is protected and cannot change to {$instance->status->value}.");
+            }
+        });
+
+        static::deleting(function (self $instance): void {
+            if ($instance->isProtectedInDatabase()) {
+                throw new ConflictHttpException("App instance {$instance->id} is protected and cannot be deleted.");
             }
         });
 
@@ -1052,6 +1058,11 @@ class PolydockAppInstance extends Model implements PolydockAppInstanceInterface
     public function isRedeployEligible(): bool
     {
         return in_array($this->status, self::$redeployEligibleStatuses, true) && ! $this->is_protected;
+    }
+
+    private function isProtectedInDatabase(): bool
+    {
+        return self::withTrashed()->whereKey($this->id)->where('is_protected', true)->lockForUpdate()->first() !== null;
     }
 
     /**

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class UserGroup extends Model
 {
@@ -145,6 +146,11 @@ class UserGroup extends Model
         return $this->appInstances()->whereIn('status', PolydockAppInstance::$failedStatuses);
     }
 
+    public function hasProtectedInstances(): bool
+    {
+        return PolydockAppInstance::withTrashed()->where('user_group_id', $this->id)->where('is_protected', true)->exists();
+    }
+
     /**
      * Get the group name.
      */
@@ -170,6 +176,13 @@ class UserGroup extends Model
                 }
 
                 $userGroup->slug = $slug;
+            }
+        });
+
+        // Deleting the group would clear the owner of its instances.
+        static::deleting(function (self $userGroup): void {
+            if ($userGroup->hasProtectedInstances()) {
+                throw new ConflictHttpException("Group {$userGroup->id} has protected app instances and cannot be deleted.");
             }
         });
     }
