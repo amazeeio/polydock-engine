@@ -55,7 +55,7 @@ class PolydockDeploymentService
             $project = $instance->getKeyValue('lagoon-project-name');
             $branch = $instance->getKeyValue('lagoon-deploy-branch');
 
-            if (empty($project) || empty($branch)) {
+            if (! is_string($project) || $project === '' || ! is_string($branch) || $branch === '') {
                 $skippedMissingTarget++;
 
                 continue;

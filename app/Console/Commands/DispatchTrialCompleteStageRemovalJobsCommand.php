@@ -34,6 +34,7 @@ class DispatchTrialCompleteStageRemovalJobsCommand extends BaseCommand
 
         // Find eligible instances
         $eligibleInstances = PolydockAppInstance::query()
+            ->notProtected()
             ->where('is_trial', true)
             // An expired trial that reports unhealthy must still be removed.
             ->whereIn('status', ProcessTrialCompleteStageRemovalJob::REMOVABLE_STATUSES)

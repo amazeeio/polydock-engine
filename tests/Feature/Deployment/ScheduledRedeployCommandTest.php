@@ -81,6 +81,9 @@ class ScheduledRedeployCommandTest extends TestCase
         $ineligible = $this->makeInstance($app, ['name' => 'ineligible', 'status' => PolydockAppInstanceStatus::PENDING_DEPLOY]);
         $trial = $this->makeInstance($app, ['name' => 'trial', 'is_trial' => true]);
         $disabled = $this->makeInstance($disabledApp, ['name' => 'disabled']);
+        $protected = $this->makeInstance($app, ['name' => 'protected']);
+        $protected->is_protected = true;
+        $protected->saveQuietly();
 
         $runningRun = PolydockDeploymentRun::factory()->create([
             'status' => PolydockDeploymentRunStatusEnum::RUNNING,
@@ -95,7 +98,7 @@ class ScheduledRedeployCommandTest extends TestCase
         $this->assertSame(['due'], $projects);
 
         $this->assertNotNull($due->refresh()->deployment_run_id);
-        foreach ([$notDueYet, $ineligible, $trial, $disabled, $inFlight] as $skipped) {
+        foreach ([$notDueYet, $ineligible, $trial, $disabled, $protected, $inFlight] as $skipped) {
             $this->assertTrue(
                 $skipped->refresh()->deployment_run_id === null
                     || $skipped->deployment_run_id === $runningRun->id,

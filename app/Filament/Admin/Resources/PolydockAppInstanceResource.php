@@ -27,6 +27,7 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -36,13 +37,17 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use UnitEnum;
 
 class PolydockAppInstanceResource extends Resource
@@ -90,6 +95,10 @@ class PolydockAppInstanceResource extends Resource
                     ->icon(fn ($state, PolydockAppInstance $record) => $record->trashed() ? 'heroicon-o-archive-box-x-mark' : PolydockAppInstanceStatus::from($state->value)->getIcon())
                     ->formatStateUsing(fn ($state, PolydockAppInstance $record) => $record->trashed() ? 'Purged' : PolydockAppInstanceStatus::from($state->value)->getLabel())
                     ->sortable(),
+                IconColumn::make('is_protected')
+                    ->label('Protected')
+                    ->icon(fn (bool $state): ?string => $state ? 'heroicon-o-lock-closed' : null)
+                    ->color('warning'),
                 TextColumn::make('is_trial')
                     ->state(fn (PolydockAppInstance $record): string => $record->is_trial ? 'Yes' : 'No')
                     ->label('Trial'),
@@ -226,6 +235,18 @@ class PolydockAppInstanceResource extends Resource
                     ->label('Is Trial')
                     ->indicator('Is Trial'),
 
+                TernaryFilter::make('is_protected')
+                    ->label('Protected'),
+
+                Filter::make('created_at')
+                    ->schema([
+                        DateTimePicker::make('created_from'),
+                        DateTimePicker::make('created_until'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when($data['created_from'] ?? null, fn (Builder $q, mixed $from): Builder => $q->where('created_at', '>=', $from))
+                        ->when($data['created_until'] ?? null, fn (Builder $q, mixed $until): Builder => $q->where('created_at', '<=', $until))),
+
                 SelectFilter::make('store')
                     ->relationship('storeApp.store', 'name')
                     ->label('Store')
@@ -295,7 +316,44 @@ class PolydockAppInstanceResource extends Resource
                             ->send();
                     })
                     ->deselectRecordsAfterCompletion(),
+                self::protectionAction(protect: true),
+                self::protectionAction(protect: false),
             ]);
+    }
+
+    /**
+     * The "Protect selected" action, or its opposite, which only super admins get.
+     */
+    private static function protectionAction(bool $protect): BulkAction
+    {
+        return BulkAction::make($protect ? 'protect' : 'unprotect')
+            ->label($protect ? 'Protect selected' : 'Remove protection')
+            ->icon($protect ? 'heroicon-o-lock-closed' : 'heroicon-o-lock-open')
+            ->color($protect ? 'warning' : 'danger')
+            ->visible(fn (): bool => $protect || (Auth::user()?->hasRole('super_admin') ?? false))
+            ->authorizeIndividualRecords('update')
+            ->requiresConfirmation()
+            ->modalDescription($protect
+                ? 'Polydock will not remove, purge, deploy, reconfigure, run commands in or email these instances until the protection is removed.'
+                : 'Work that was waiting, including removals, starts again now. Ended trials and failed instances can be removed by the next scheduled run.')
+            ->action(function (Collection $records) use ($protect): void {
+                foreach ($records as $record) {
+                    /** @var PolydockAppInstance $record */
+                    $record->setProtected($protect);
+
+                    activity('audit')
+                        ->performedOn($record)
+                        ->causedBy(Auth::user())
+                        ->withProperties(['action' => $protect ? 'filament.protect_instance' : 'filament.unprotect_instance'])
+                        ->log($protect ? 'Protected instance (admin UI)' : 'Removed instance protection (admin UI)');
+                }
+
+                Notification::make()
+                    ->success()
+                    ->title($records->count().($protect ? ' instance(s) protected' : ' instance(s) no longer protected'))
+                    ->send();
+            })
+            ->deselectRecordsAfterCompletion();
     }
 
     #[\Override]
@@ -325,6 +383,10 @@ class PolydockAppInstanceResource extends Resource
                                     ),
                                 TextEntry::make('status_message')
                                     ->label('Status Message'),
+                                TextEntry::make('is_protected')
+                                    ->label('Protected')
+                                    ->formatStateUsing(fn (): string => 'Yes. Polydock will not remove, deploy or change it.')
+                                    ->visible(fn (PolydockAppInstance $record): bool => $record->is_protected),
                             ]),
                         Grid::make(2)
                             ->schema([

@@ -2,6 +2,7 @@
 
 namespace App\Polydock\Clients\Lagoon\ClientTraits;
 
+use App\Models\PolydockAppInstance;
 use App\Polydock\Clients\Lagoon\Enums\LagoonVariableScope;
 use App\Polydock\Clients\Lagoon\LagoonClientInitializeRequiredToInteractException;
 use App\Polydock\Clients\Lagoon\LagoonVariableScopeInvalidException;
@@ -230,6 +231,8 @@ trait ProjectTrait
      */
     public function updateProjectMetadata(int|string $projectIdOrName, string $key, string $value): array
     {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectIdOrName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -328,6 +331,8 @@ trait ProjectTrait
         string $scope,
         ?string $environment = null
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -524,6 +529,8 @@ trait ProjectTrait
         string $variableName,
         ?string $environment = null
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -564,6 +571,8 @@ trait ProjectTrait
     public function deleteProjectByName(
         string $projectName,
     ): array {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }

@@ -2,6 +2,7 @@
 
 namespace App\Polydock\Clients\Lagoon\ClientTraits;
 
+use App\Models\PolydockAppInstance;
 use App\Polydock\Clients\Lagoon\LagoonClientInitializeRequiredToInteractException;
 
 trait OrganizationTrait
@@ -53,6 +54,8 @@ trait OrganizationTrait
      */
     public function addOrganizationKeyToProject(int $keyId, string $projectName): array
     {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (in_array($this->lagoonToken, [null, ''], true) || $this->graphqlClient === null) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }

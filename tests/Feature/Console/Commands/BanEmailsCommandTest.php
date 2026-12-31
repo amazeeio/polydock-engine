@@ -267,6 +267,8 @@ class BanEmailsCommandTest extends TestCase
 
     public function test_registration_endpoint_blocks_banned_emails(): void
     {
+        $this->withToken(User::factory()->create()->createToken('partner', ['registrations.create'])->plainTextToken);
+
         PolydockBannedPattern::create([
             'pattern' => '*@spam.com',
             'reason' => 'Domain ban',

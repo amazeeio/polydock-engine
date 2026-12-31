@@ -2,6 +2,7 @@
 
 namespace App\Polydock\Clients\Lagoon\ClientTraits;
 
+use App\Models\PolydockAppInstance;
 use App\Polydock\Clients\Lagoon\LagoonClientInitializeRequiredToInteractException;
 
 trait GroupTrait
@@ -48,6 +49,8 @@ trait GroupTrait
      */
     public function addGroupToProject(string $groupName, string $projectName): array
     {
+        PolydockAppInstance::assertLagoonProjectsNotProtected($projectName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }
@@ -90,6 +93,8 @@ trait GroupTrait
      */
     public function removeUserFromGroup(string $groupName, string $userEmail): array
     {
+        PolydockAppInstance::assertLagoonProjectsNotProtected(preg_replace('/^project-/', '', $groupName) ?? $groupName);
+
         if (empty($this->lagoonToken) || empty($this->graphqlClient)) {
             throw new LagoonClientInitializeRequiredToInteractException;
         }

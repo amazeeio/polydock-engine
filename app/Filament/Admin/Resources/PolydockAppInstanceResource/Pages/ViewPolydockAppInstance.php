@@ -31,8 +31,8 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->label('Re-run Claim Hook')
                 ->icon('heroicon-o-arrow-path')
                 ->color('warning')
-                ->visible(function ($record): bool {
-                    if (blank($record->getKeyValue('lagoon-claim-script'))) {
+                ->visible(function (PolydockAppInstance $record): bool {
+                    if ($record->is_protected || blank($record->getKeyValue('lagoon-claim-script'))) {
                         return false;
                     }
 
@@ -90,6 +90,7 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->label('Trigger Deploy')
                 ->icon('heroicon-o-rocket-launch')
                 ->color('warning')
+                ->visible(fn (PolydockAppInstance $record): bool => ! $record->is_protected)
                 ->requiresConfirmation()
                 ->schema([
                     Placeholder::make('environment')
@@ -228,7 +229,7 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->label('Retry Failed Instance')
                 ->icon('heroicon-o-arrow-path-rounded-square')
                 ->color('danger')
-                ->visible(fn ($record): bool => in_array($record->status, [
+                ->visible(fn (PolydockAppInstance $record): bool => ! $record->is_protected && in_array($record->status, [
                     PolydockAppInstanceStatus::POLYDOCK_CLAIM_FAILED,
                     PolydockAppInstanceStatus::DEPLOY_FAILED,
                     PolydockAppInstanceStatus::POST_DEPLOY_FAILED,
@@ -366,14 +367,14 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->label('Delete Instance')
                 ->icon('heroicon-o-trash')
                 ->color('danger')
-                ->visible(function ($record): bool {
+                ->visible(function (PolydockAppInstance $record): bool {
                     // Hide once the instance is already being torn down or gone.
                     $alreadyTearingDown = array_merge(
                         PolydockAppInstance::$stageRemoveStatuses,
                         PolydockAppInstance::$stagePurgeStatuses,
                     );
 
-                    return ! in_array($record->status, $alreadyTearingDown, true);
+                    return ! in_array($record->status, $alreadyTearingDown, true) && ! $record->is_protected;
                 })
                 ->requiresConfirmation()
                 ->modalHeading('Delete this app instance?')
@@ -423,7 +424,7 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->label('Force Full Delete (Lagoon)')
                 ->icon('heroicon-o-trash')
                 ->color('danger')
-                ->visible(fn (PolydockAppInstance $record): bool => $record->status === PolydockAppInstanceStatus::REMOVED && ! $record->trashed())
+                ->visible(fn (PolydockAppInstance $record): bool => $record->status === PolydockAppInstanceStatus::REMOVED && ! $record->trashed() && ! $record->is_protected)
                 ->requiresConfirmation()
                 ->modalHeading('Force full Lagoon project deletion?')
                 ->modalDescription('This skips the grace period and immediately tries to delete the Lagoon project. If environments are still being torn down, this will keep retrying until they are gone or the polling cap is reached.')
@@ -457,11 +458,11 @@ class ViewPolydockAppInstance extends ViewRecord
                 ->label('Retry Purge')
                 ->icon('heroicon-o-arrow-path')
                 ->color('warning')
-                ->visible(fn (PolydockAppInstance $record): bool => $record->status === PolydockAppInstanceStatus::PURGE_FAILED && ! $record->trashed())
+                ->visible(fn (PolydockAppInstance $record): bool => $record->status === PolydockAppInstanceStatus::PURGE_FAILED && ! $record->trashed() && ! $record->is_protected)
                 ->requiresConfirmation()
                 ->modalDescription('Resets purge attempts and returns the instance to REMOVED with a fresh grace period before purge dispatch.')
                 ->action(function (PolydockAppInstance $record): void {
-                    $graceDays = (int) config('polydock.cleanup.purge_grace_days', 14);
+                    $graceDays = (int) config('polydock.cleanup.project_grace_period_days', 14);
                     $record->purge_attempts = 0;
                     $record->purge_failure_reason = null;
                     $record->purge_last_attempted_at = null;
