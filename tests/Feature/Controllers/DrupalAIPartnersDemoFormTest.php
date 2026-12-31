@@ -150,7 +150,7 @@ class DrupalAIPartnersDemoFormTest extends TestCase
         ]);
 
         $response->assertStatus(422);
-        $this->assertArrayHasKey('accept_terms', $response->json('errors'));
+        $response->assertJsonStructure(['errors' => ['accept_terms']]);
     }
 
     #[Test]

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Events\PolydockAppInstanceCreatedWithNewStatus;
 use App\Events\PolydockAppInstanceStatusChanged;
+use App\Listeners\ProcessPolydockAppInstanceStatusChange;
 use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
 use App\Polydock\Core\PolydockAppInstanceInterface;
 use App\Polydock\Core\PolydockAppInterface;
@@ -15,6 +16,8 @@ use App\Traits\HasWebhookSensitiveData;
 use Carbon\Carbon;
 use DateTime;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -28,6 +31,7 @@ use Override;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
  * @property int $id
@@ -37,6 +41,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string $app_type
  * @property PolydockAppInstanceStatus $status
  * @property string|null $status_message
+ * @property bool $is_protected Polydock must not remove, purge, deploy, reconfigure or email it
  * @property bool $is_trial
  * @property Carbon|null $trial_ends_at
  * @property bool $trial_completed
@@ -454,6 +459,20 @@ class PolydockAppInstance extends Model implements PolydockAppInstanceInterface
                     'error' => $e->getMessage(),
                 ]);
                 throw $e;
+            }
+        });
+
+        static::saving(function (self $instance): void {
+            // Read from the database: this copy may have been loaded before the instance was protected.
+            if ($instance->exists && $instance->isDirty('status') && self::isBlockedWhileProtected($instance->status)
+                && $instance->isProtectedInDatabase()) {
+                throw new ConflictHttpException("App instance {$instance->id} is protected and cannot change to {$instance->status->value}.");
+            }
+        });
+
+        static::deleting(function (self $instance): void {
+            if ($instance->isProtectedInDatabase()) {
+                throw new ConflictHttpException("App instance {$instance->id} is protected and cannot be deleted.");
             }
         });
 
@@ -1038,7 +1057,68 @@ class PolydockAppInstance extends Model implements PolydockAppInstanceInterface
      */
     public function isRedeployEligible(): bool
     {
-        return in_array($this->status, self::$redeployEligibleStatuses, true);
+        return in_array($this->status, self::$redeployEligibleStatuses, true) && ! $this->is_protected;
+    }
+
+    private function isProtectedInDatabase(): bool
+    {
+        return self::withTrashed()->whereKey($this->id)->where('is_protected', true)->lockForUpdate()->first() !== null;
+    }
+
+    /**
+     * Leaves updated_at alone, because the failed instance sweep counts its retention days from it.
+     */
+    public function setProtected(bool $protected): void
+    {
+        $this->is_protected = $protected;
+        self::withoutTimestamps(fn (): bool => $this->save());
+
+        // Jobs that came up while it was protected were dropped, so queue the next step again.
+        if (! $protected && in_array($this->status, [...self::$pendingStatuses, ...self::$completedStatuses, PolydockAppInstanceStatus::PENDING_POLYDOCK_CLAIM], true)) {
+            resolve(ProcessPolydockAppInstanceStatusChange::class)->handle(new PolydockAppInstanceStatusChanged($this, $this->status));
+        }
+    }
+
+    /**
+     * Pending statuses start work on the instance; the others mean it is being removed.
+     */
+    private static function isBlockedWhileProtected(PolydockAppInstanceStatus $status): bool
+    {
+        return str_starts_with($status->value, 'pending-')
+            || in_array($status, [...self::$stageRemoveStatuses, ...self::$stagePurgeStatuses], true);
+    }
+
+    /**
+     * @param  Builder<PolydockAppInstance>  $query
+     */
+    #[Scope]
+    protected function notProtected(Builder $query): void
+    {
+        $query->where('is_protected', false);
+    }
+
+    /**
+     * Stop a Lagoon change when any of the given project names or ids belongs to a protected instance.
+     */
+    public static function assertLagoonProjectsNotProtected(int|string ...$projects): void
+    {
+        $protected = self::withTrashed()
+            ->where('is_protected', true)
+            ->get()
+            ->flatMap(fn (self $instance): array => [
+                $instance->name,
+                $instance->getKeyValue('lagoon-project-name'),
+                $instance->getKeyValue('lagoon-project-id'),
+            ])
+            ->filter(fn (mixed $value): bool => is_scalar($value) && $value !== '')
+            ->map(fn (mixed $value): string => (string) $value)
+            ->all();
+
+        $blocked = array_intersect(array_map(strval(...), $projects), $protected);
+
+        if ($blocked !== []) {
+            throw new ConflictHttpException('Protected Lagoon project, change refused: '.implode(', ', $blocked));
+        }
     }
 
     /**
@@ -1351,6 +1431,7 @@ class PolydockAppInstance extends Model implements PolydockAppInstanceInterface
         return [
             'status' => PolydockAppInstanceStatus::class,
             'data' => 'array',
+            'is_protected' => 'boolean',
             'is_trial' => 'boolean',
             'trial_ends_at' => 'datetime',
             'trial_completed' => 'boolean',

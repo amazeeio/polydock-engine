@@ -6,23 +6,31 @@ use App\Enums\PolydockStoreAppStatusEnum;
 use App\Enums\UserGroupRoleEnum;
 use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Enums\UserRemoteRegistrationType;
+use App\Events\PolydockAppInstanceStatusChanged;
+use App\Listeners\ProcessPolydockAppInstanceStatusChange;
 use App\Models\PolydockAppInstance;
 use App\Models\PolydockStoreApp;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Models\UserRemoteRegistration;
 use App\Polydock\Core\Attributes\PolydockAppInstanceFields;
+use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
 use App\Services\PolydockAppClassDiscovery;
+use App\Services\RegistrationGate;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class ProcessUserRemoteRegistration implements ShouldQueue
 {
     use Queueable;
+
+    /** Matches the default Horizon job timeout. */
+    public const int LOCK_SECONDS = 600;
 
     /**
      * Required fields in the request data
@@ -49,6 +57,26 @@ class ProcessUserRemoteRegistration implements ShouldQueue
      */
     public function handle(): void
     {
+        // One worker per signup, so a duplicate job can't create a second
+        // instance. If a worker dies, the lock expires after the longest job
+        // time and polydock:release-held-registrations retries the signup.
+        $lock = Cache::lock('process-registration:'.$this->registration->id, self::LOCK_SECONDS);
+
+        if ($lock->get() !== true) {
+            Log::info('Registration is already being processed', ['registration_id' => $this->registration->id]);
+
+            return;
+        }
+
+        try {
+            $this->process();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function process(): void
+    {
         Log::info('Starting to process user remote registration', [
             'registration_id' => $this->registration->id,
             'uuid' => $this->registration->uuid,
@@ -73,6 +101,15 @@ class ProcessUserRemoteRegistration implements ShouldQueue
             $this->registration->getRequestValue('register_type'),
         );
         $this->registration->save();
+
+        // Before any user or group is created, so held spam leaves nothing behind.
+        if (
+            $this->registration->type === UserRemoteRegistrationType::REQUEST_TRIAL
+            && ! $this->registration->registerOnlyCaptures
+            && ! app(RegistrationGate::class)->admit($this->registration)
+        ) {
+            return;
+        }
 
         match ($this->registration->type) {
             UserRemoteRegistrationType::TEST_FAIL => $this->handleTestFail(),
@@ -281,18 +318,16 @@ class ProcessUserRemoteRegistration implements ShouldQueue
                 throw new Exception('An error occurred while processing the registration.');
             } else {
                 Log::info('Starting actual trial creation', ['registration' => $this->registration->toArray()]);
-                $this->registration->status = UserRemoteRegistrationStatusEnum::PROCESSING;
 
-                $this->registration->setResultValue('result_type', 'processing');
-                $this->registration->setResultValue('message', 'Your trial is being created...');
+                // Keyed to this signup, so a retry gets the same instance back.
+                $allocatedInstance = $this->registration->userGroup->getNewAppInstanceForThisApp(
+                    $trialApp,
+                    allocationKey: $this->registration->uuid,
+                );
 
-                $allocatedInstance = $this->registration->userGroup->getNewAppInstanceForThisApp($trialApp);
                 $allocatedInstance->is_trial = true;
                 $allocatedInstance->calculateAndSetTrialDates();
                 $allocatedInstance->save();
-
-                $this->registration->polydock_app_instance_id = $allocatedInstance->id;
-                $this->registration->save();
 
                 // Add user information to the app instance data
                 $allocatedInstance->storeKeyValue(
@@ -311,6 +346,15 @@ class ProcessUserRemoteRegistration implements ShouldQueue
 
                 // Store instance config fields as PolydockVariables
                 $this->storeInstanceConfigFields($allocatedInstance, $trialApp);
+
+                // Last step: until the link is saved, a retry repeats all of the above.
+                $this->registration->status = UserRemoteRegistrationStatusEnum::PROCESSING;
+                $this->registration->setResultValue('result_type', 'processing');
+                $this->registration->setResultValue('message', 'Your trial is being created...');
+                $this->registration->polydock_app_instance_id = $allocatedInstance->id;
+                $this->registration->save();
+
+                $this->finishIfAlreadyClaimed($allocatedInstance);
             }
         } catch (Exception $e) {
             Log::error('Failed to process trial registration', [
@@ -324,6 +368,27 @@ class ProcessUserRemoteRegistration implements ShouldQueue
             $this->registration->setResultValue('message_detail', 'An unexpected error occurred.');
             $this->registration->setResultValue('result_type', 'registration_failed');
         }
+    }
+
+    /**
+     * The instance can be ready before it is linked, mostly on a retry. The ready
+     * event then found no registration, so complete it and send the email now.
+     */
+    private function finishIfAlreadyClaimed(PolydockAppInstance $appInstance): void
+    {
+        $appInstance = $appInstance->fresh();
+
+        if (
+            $appInstance?->status !== PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED
+            || $this->registration->refresh()->status !== UserRemoteRegistrationStatusEnum::PROCESSING
+        ) {
+            return;
+        }
+
+        app(ProcessPolydockAppInstanceStatusChange::class)->handle(
+            new PolydockAppInstanceStatusChanged($appInstance, $appInstance->status),
+        );
+        $this->registration->refresh();
     }
 
     /**

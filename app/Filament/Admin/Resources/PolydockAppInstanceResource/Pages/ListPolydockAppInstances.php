@@ -126,7 +126,7 @@ class ListPolydockAppInstances extends ListRecords
             // both explicitly and inside $stageCreateStatuses, and a status
             // listed twice must not be counted twice.
             'in_progress' => collect($inProgressStatuses)
-                ->unique(fn (PolydockAppInstanceStatus $status) => $status->value)
+                ->unique(fn (PolydockAppInstanceStatus $status): string => $status->value)
                 ->sum(fn (PolydockAppInstanceStatus $status): int => (int) $countsByStatus->get($status->value, 0)),
             'healthy_claimed' => (int) $countsByStatus->get(PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED->value, 0),
             'healthy_unclaimed' => (int) $countsByStatus->get(PolydockAppInstanceStatus::RUNNING_HEALTHY_UNCLAIMED->value, 0),

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Admin\Resources\UserGroupResource\Pages;
 
 use App\Filament\Admin\Resources\UserGroupResource;
+use App\Models\UserGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
@@ -16,7 +17,8 @@ class EditUserGroup extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            DeleteAction::make(),
+            DeleteAction::make()
+                ->hidden(fn (UserGroup $record): bool => $record->hasProtectedInstances()),
         ];
     }
 }

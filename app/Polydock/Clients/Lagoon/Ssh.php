@@ -38,7 +38,8 @@ class Ssh extends SpatieSsh
         $extraOptions = implode(' ', $this->getExtraOptions());
         $target = $this->getTargetForSsh();
 
-        return "ssh {$extraOptions} ".escapeshellarg($target).' token';
+        // getTargetForSsh() already shell-quotes user and host (spatie/ssh >= 1.13.5).
+        return "ssh {$extraOptions} {$target} token";
     }
 
     public function getCommandForExecute(string $execute, string $serviceName = 'cli', string $containerName = 'cli'): string
@@ -47,9 +48,9 @@ class Ssh extends SpatieSsh
         $target = $this->getTargetForSsh();
 
         // Quote every caller-influenced part so the engine's local shell can't split it
-        // on ;, &&, > etc. and run the tail locally. Target, service and container come
-        // from instance data.
-        return "ssh {$extraOptions} ".escapeshellarg($target)
+        // on ;, &&, > etc. and run the tail locally. Service and container come from
+        // instance data. getTargetForSsh() already quotes the target (spatie/ssh >= 1.13.5).
+        return "ssh {$extraOptions} {$target}"
             .' '.escapeshellarg("service={$serviceName}")
             .' '.escapeshellarg("container={$containerName}")
             .' '.escapeshellarg($execute);

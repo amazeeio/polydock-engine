@@ -29,7 +29,6 @@ return static function (RectorConfig $rectorConfig): void {
         LevelSetList::UP_TO_PHP_84,
         SetList::DEAD_CODE,
         SetList::CODE_QUALITY,
-        SetList::EARLY_RETURN,
         SetList::TYPE_DECLARATION,
         // WITHOUT_ATTRIBUTES: skips rewriting Eloquent scopes/casts to PHP
         // attributes — adopt that deliberately, not as a side effect

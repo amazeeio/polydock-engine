@@ -158,6 +158,9 @@
                         } else {
                             renderSnagScreen();
                         }
+                    } else if (data.result_data && data.result_data.result_type === 'trial_delayed') {
+                        // Held for capacity: this takes days, so stop polling.
+                        renderHeldScreen();
                     } else if (Date.now() - startTime >= timeout) {
                         renderDelayScreen();
                     } else {
@@ -212,6 +215,24 @@
                 </div>
             `;
             document.querySelector('.form-container').innerHTML = registeredHtml;
+        }
+
+        function renderHeldScreen() {
+            loadingScreen.style.display = 'none';
+            signupForm.style.display = 'none';
+
+            const heldHtml = `
+                <div class="status-screen" style="animation: fadeIn 0.4s ease-out;">
+                    <div style="color: var(--color-primary); font-size: 3rem; margin-bottom: 1.5rem;">⏱️</div>
+                    <div class="status-title">We've received your request</div>
+                    <div class="status-message">
+                        <p>We're receiving more requests than usual, so your trial will take longer to set up. This can take a few days.</p>
+                        <p style="margin-top: 1rem;">We'll email you when it's ready. You don't need to sign up again.</p>
+                        <p style="margin-top: 1rem;">Questions? Contact us at <a href="mailto:ai.support@amazee.io">ai.support@amazee.io</a>.</p>
+                    </div>
+                </div>
+            `;
+            document.querySelector('.form-container').innerHTML = heldHtml;
         }
 
         function renderDelayScreen() {

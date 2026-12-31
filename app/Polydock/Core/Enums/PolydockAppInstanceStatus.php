@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Polydock\Core\Enums;
 
 use Filament\Support\Contracts\HasColor;

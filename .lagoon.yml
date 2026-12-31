@@ -59,6 +59,12 @@ tasks:
         service: cli
         shell: bash
     - run:
+        name: Refresh disposable email domain list
+        # Scheduled daily too; this covers a fresh environment's first day.
+        command: php artisan -n polydock:update-disposable-domains || true
+        service: cli
+        shell: bash
+    - run:
         name: Polydock SRE Slack Notification Post-rollout Ended
         command: if [ -f "/app/lagoon/scripts/lagoon-post-rollout-end.sh" ]; then /app/lagoon/scripts/lagoon-post-rollout-end.sh; fi
         service: cli

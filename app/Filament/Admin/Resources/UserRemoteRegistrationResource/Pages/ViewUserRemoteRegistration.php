@@ -36,6 +36,8 @@ class ViewUserRemoteRegistration extends ViewRecord
                                     ->label('Full Name'),
                                 TextEntry::make('userGroup.name')
                                     ->label('Group'),
+                                TextEntry::make('source')
+                                    ->placeholder('Unknown'),
                             ]),
                         Grid::make(3)
                             ->schema([
@@ -55,6 +57,17 @@ class ViewUserRemoteRegistration extends ViewRecord
                                 TextEntry::make('created_at')
                                     ->label('Requested')
                                     ->dateTime(),
+                            ]),
+                        Grid::make(3)
+                            ->schema([
+                                TextEntry::make('ip_address')
+                                    ->label('IP address')
+                                    ->helperText('For API signups, this is the integration\'s server.')
+                                    ->placeholder('Not recorded'),
+                                TextEntry::make('user_agent')
+                                    ->label('Browser')
+                                    ->columnSpan(2)
+                                    ->placeholder('Not recorded'),
                             ]),
                     ]),
 

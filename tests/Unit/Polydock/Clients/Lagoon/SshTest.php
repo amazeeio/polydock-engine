@@ -35,7 +35,7 @@ class SshTest extends TestCase
 
         $command = $ssh->getCommandForExecute('true', 'cli; echo INJECTED #', 'cli$(id)');
 
-        self::assertStringContainsString("'proj;touch /tmp/pwned;-main@ssh.lagoon.example.com'", $command);
+        self::assertStringContainsString("'proj;touch /tmp/pwned;-main'@ssh.lagoon.example.com", $command);
         self::assertStringContainsString("'service=cli; echo INJECTED #'", $command);
         self::assertStringContainsString("'container=cli$(id)'", $command);
     }
@@ -44,6 +44,6 @@ class SshTest extends TestCase
     {
         $ssh = new Ssh('proj;id', 'ssh.lagoon.example.com');
 
-        self::assertStringEndsWith("'proj;id@ssh.lagoon.example.com' token", $ssh->getTokenCommand());
+        self::assertStringEndsWith("'proj;id'@ssh.lagoon.example.com token", $ssh->getTokenCommand());
     }
 }

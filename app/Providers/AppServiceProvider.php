@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Queue\Failed\SafeDatabaseUuidFailedJobProvider;
+use App\Services\ApiInstanceLimit;
 use App\Services\EmailBlockerService;
 use App\Services\PolydockAppClassDiscovery;
 use Dedoc\Scramble\Scramble;
@@ -105,6 +106,8 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(120)->by($request->ip());
         });
+
+        RateLimiter::for('api-instance-create', fn (Request $request): Limit => ApiInstanceLimit::for($request));
 
         Gate::define('viewApiDocs', fn (?Authenticatable $user): true => true);
 

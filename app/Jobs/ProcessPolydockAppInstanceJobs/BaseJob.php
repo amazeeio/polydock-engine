@@ -10,6 +10,7 @@ use App\PolydockEngine\Engine;
 use App\PolydockEngine\PolydockLogger;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\Skip;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -114,7 +115,7 @@ abstract class BaseJob implements ShouldQueue
     /**
      * Get the middleware the job should pass through.
      *
-     * @return array<int, WithoutOverlapping>
+     * @return array<int, Skip|WithoutOverlapping>
      */
     public function middleware()
     {
@@ -123,6 +124,8 @@ abstract class BaseJob implements ShouldQueue
         Log::info('Unique ID for job: '.$uniqueId);
 
         return [
+            // Also covers jobs queued before the instance became protected.
+            Skip::when(fn (): bool => PolydockAppInstance::withTrashed()->whereKey($this->appInstanceId)->where('is_protected', true)->exists()),
             new WithoutOverlapping($uniqueId)
                 ->expireAfter(self::OVERLAP_LOCK_SECONDS)
                 ->shared() // Use shared lock across different queues

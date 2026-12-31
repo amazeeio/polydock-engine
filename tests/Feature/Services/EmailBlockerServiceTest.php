@@ -7,6 +7,8 @@ namespace Tests\Feature\Services;
 use App\Models\PolydockBannedPattern;
 use App\Services\EmailBlockerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
@@ -24,6 +26,7 @@ class EmailBlockerServiceTest extends TestCase
         parent::setUp();
         $this->domainsFile = storage_path('app/disposable_domains.json');
         @unlink($this->domainsFile);
+        $this->mockConsoleOutput = false;
     }
 
     protected function tearDown(): void
@@ -44,6 +47,35 @@ class EmailBlockerServiceTest extends TestCase
 
         $this->assertTrue($result->isBlocked());
         $this->assertSame('Invalid email format', $result->getReason());
+    }
+
+    public function test_aliasing_domains_are_blocked_without_a_downloaded_list(): void
+    {
+        self::assertTrue($this->service()->checkEmail('someone@duck.com')->isBlocked());
+        self::assertTrue($this->service()->checkEmail('someone@sub.mozmail.com')->isBlocked());
+        self::assertFalse($this->service()->checkEmail('someone@notduck.com')->isBlocked());
+    }
+
+    public function test_a_refresh_replaces_the_list_without_leftovers(): void
+    {
+        file_put_contents($this->domainsFile, '["old.example"]');
+        $before = fileinode($this->domainsFile);
+        Http::fake(['*' => Http::response(['throwaway.example'])]);
+
+        self::assertSame(1, $this->service()->updateDisposableDomains());
+
+        // A new inode means the file was swapped in, never written in place.
+        clearstatcache();
+        self::assertNotSame($before, fileinode($this->domainsFile));
+        self::assertTrue($this->service()->checkEmail('a@throwaway.example')->isBlocked());
+        self::assertSame([], glob($this->domainsFile.'.*.tmp'));
+    }
+
+    public function test_domain_list_refresh_is_scheduled(): void
+    {
+        Artisan::call('schedule:list');
+
+        self::assertStringContainsString('polydock:update-disposable-domains', Artisan::output());
     }
 
     public function test_exact_banned_pattern_blocks_with_its_reason(): void

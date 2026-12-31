@@ -719,8 +719,9 @@ class PolydockStoreAppResource extends Resource
             ->with(['store', 'productType'])
             ->withCount([
                 'allocatedInstances',
-                'instances as unallocated_instances_count' => function ($query): void {
-                    $query->whereNull('user_group_id')
+                'instances as unallocated_instances_count' => function (Builder $query): void {
+                    $query->where('is_protected', false)
+                        ->whereNull('user_group_id')
                         ->where(function ($q): void {
                             $q->where('status', PolydockAppInstanceStatus::RUNNING_HEALTHY_UNCLAIMED)
                                 ->orWhereIn('status', PolydockAppInstance::unallocatedInProgressStatuses());

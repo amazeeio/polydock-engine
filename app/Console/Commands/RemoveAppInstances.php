@@ -66,7 +66,7 @@ class RemoveAppInstances extends BaseCommand
             }
         }
 
-        $query = PolydockAppInstance::query();
+        $query = PolydockAppInstance::query()->notProtected();
         $filtersApplied = [];
 
         // 1. Resolve --app if specified

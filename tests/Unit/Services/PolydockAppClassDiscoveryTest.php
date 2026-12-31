@@ -33,7 +33,6 @@ class PolydockAppClassDiscoveryTest extends TestCase
         $classes = $this->discovery->getAvailableAppClasses();
 
         $this->assertNotEmpty($classes, 'Should discover at least one app class');
-        $this->assertIsArray($classes);
     }
 
     public function test_all_returned_classes_implement_interface(): void

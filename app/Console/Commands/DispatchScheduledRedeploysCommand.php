@@ -77,6 +77,7 @@ class DispatchScheduledRedeploysCommand extends BaseCommand
     private function dueInstances(int $limit): Collection
     {
         return PolydockAppInstance::query()
+            ->notProtected()
             ->with(['storeApp', 'userGroup'])
             ->whereIn('status', PolydockAppInstance::$redeployEligibleStatuses)
             ->where('is_trial', false)

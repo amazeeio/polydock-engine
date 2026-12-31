@@ -16,6 +16,12 @@ Schedule::command(RunHealthChecksCommand::class)
     ->withoutOverlapping()
     ->when(fn () => Schema::hasTable('health_check_result_history_items'));
 
+// ///// Disposable Email Domain List ///////
+Schedule::command('polydock:update-disposable-domains')
+    ->daily()
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // ///// Midtrial Emails ///////
 Schedule::command('polydock:dispatch-midtrial-emails')
     ->hourlyAt(5)
@@ -51,6 +57,12 @@ Schedule::command('polydock:dispatch-trial-complete-stage-removal')
 Schedule::command('polydock:dispatch-trial-complete-stage-removal')
     ->hourlyAt(15)
     ->withoutOverlapping();
+
+// ///// Signups held because a cap was reached ///////
+Schedule::command('polydock:release-held-registrations')
+    ->hourlyAt(20)
+    ->withoutOverlapping()
+    ->onOneServer();
 
 // ///// Remove Unclaimed Instances ///////
 // Schedule::command('polydock:remove-unclaimed-instances --force --limit=5')

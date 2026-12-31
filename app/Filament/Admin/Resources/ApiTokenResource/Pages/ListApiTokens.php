@@ -13,6 +13,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
 class ListApiTokens extends ListRecords
@@ -55,6 +56,7 @@ class ListApiTokens extends ListRecords
                         ->options([
                             'instances.read' => 'instances.read',
                             'instances.write' => 'instances.write',
+                            'registrations.create' => 'registrations.create (partner signups)',
                             '*' => '* (full access)',
                         ])
                         ->default(['instances.read'])
@@ -64,16 +66,23 @@ class ListApiTokens extends ListRecords
                     DateTimePicker::make('expires_at')
                         ->label('Expires at')
                         ->seconds(false),
+                    ...ApiTokenResource::registrationCapFields(),
                 ])
                 ->action(function (array $data): void {
                     /** @var User $user */
                     $user = User::query()->findOrFail($data['user_id']);
+                    $abilities = array_values(Arr::wrap($data['abilities']));
                     $expiresAt = empty($data['expires_at']) ? null : Carbon::parse((string) $data['expires_at']);
                     $token = $user->createToken(
                         name: (string) $data['token_name'],
-                        abilities: array_values($data['abilities']),
+                        abilities: $abilities,
                         expiresAt: $expiresAt,
                     );
+
+                    $token->accessToken->forceFill([
+                        'daily_registration_cap' => $data['daily_registration_cap'] ?? null,
+                        'weekly_registration_cap' => $data['weekly_registration_cap'] ?? null,
+                    ])->save();
 
                     activity('audit')
                         ->performedOn($user)
@@ -81,7 +90,7 @@ class ListApiTokens extends ListRecords
                         ->withProperties([
                             'action' => 'filament.create_token',
                             'owner_email' => $user->email,
-                            'abilities' => array_values($data['abilities']),
+                            'abilities' => $abilities,
                             'expires_at' => $expiresAt?->toDateTimeString(),
                         ])
                         ->log('API token created (admin UI)');
