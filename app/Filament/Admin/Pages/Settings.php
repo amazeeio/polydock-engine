@@ -173,10 +173,12 @@ class Settings extends Page
 
     public function save(): void
     {
+        $state = $this->form->getState();
+
         // Safe when two admins make the first save at the same time.
         $limits = RegistrationLimits::query()->firstOrCreate(['id' => 1]);
         $old = $limits->only(self::LIMITS);
-        $limits->fill($this->form->getState())->save();
+        $limits->fill($state)->save();
 
         activity('audit')
             ->performedOn($limits)
