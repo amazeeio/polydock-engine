@@ -10,7 +10,7 @@ source /lagoon/entrypoints/55-generate-env.sh
 
 echo "Done loading Lagoon environment"
 
-if [ "${POLYDOCK_WORKER_ENABLED:-true}" != "true" ]; then
+if [ "${POLYDOCK_WORKER_ENABLED-true}" != "true" ]; then
   echo "[INFO] - Worker is off, see start-worker.sh"
   exit 0
 fi
