@@ -6,12 +6,15 @@ use App\Enums\PolydockStoreAppStatusEnum;
 use App\Enums\UserGroupRoleEnum;
 use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Enums\UserRemoteRegistrationType;
+use App\Events\PolydockAppInstanceStatusChanged;
+use App\Listeners\ProcessPolydockAppInstanceStatusChange;
 use App\Models\PolydockAppInstance;
 use App\Models\PolydockStoreApp;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Models\UserRemoteRegistration;
 use App\Polydock\Core\Attributes\PolydockAppInstanceFields;
+use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
 use App\Services\PolydockAppClassDiscovery;
 use App\Services\RegistrationGate;
 use Exception;
@@ -315,16 +318,12 @@ class ProcessUserRemoteRegistration implements ShouldQueue
                 throw new Exception('An error occurred while processing the registration.');
             } else {
                 Log::info('Starting actual trial creation', ['registration' => $this->registration->toArray()]);
-                $this->registration->status = UserRemoteRegistrationStatusEnum::PROCESSING;
 
-                $this->registration->setResultValue('result_type', 'processing');
-                $this->registration->setResultValue('message', 'Your trial is being created...');
-
-                $allocatedInstance = $this->registration->userGroup->getNewAppInstanceForThisApp($trialApp);
-
-                // Link it first: a retry must never allocate a second instance.
-                $this->registration->polydock_app_instance_id = $allocatedInstance->id;
-                $this->registration->save();
+                // Keyed to this signup, so a retry gets the same instance back.
+                $allocatedInstance = $this->registration->userGroup->getNewAppInstanceForThisApp(
+                    $trialApp,
+                    allocationKey: $this->registration->uuid,
+                );
 
                 $allocatedInstance->is_trial = true;
                 $allocatedInstance->calculateAndSetTrialDates();
@@ -347,6 +346,15 @@ class ProcessUserRemoteRegistration implements ShouldQueue
 
                 // Store instance config fields as PolydockVariables
                 $this->storeInstanceConfigFields($allocatedInstance, $trialApp);
+
+                // Last step: until the link is saved, a retry repeats all of the above.
+                $this->registration->status = UserRemoteRegistrationStatusEnum::PROCESSING;
+                $this->registration->setResultValue('result_type', 'processing');
+                $this->registration->setResultValue('message', 'Your trial is being created...');
+                $this->registration->polydock_app_instance_id = $allocatedInstance->id;
+                $this->registration->save();
+
+                $this->finishIfAlreadyClaimed($allocatedInstance);
             }
         } catch (Exception $e) {
             Log::error('Failed to process trial registration', [
@@ -360,6 +368,27 @@ class ProcessUserRemoteRegistration implements ShouldQueue
             $this->registration->setResultValue('message_detail', 'An unexpected error occurred.');
             $this->registration->setResultValue('result_type', 'registration_failed');
         }
+    }
+
+    /**
+     * The instance can be ready before it is linked, mostly on a retry. The ready
+     * event then found no registration, so complete it and send the email now.
+     */
+    private function finishIfAlreadyClaimed(PolydockAppInstance $appInstance): void
+    {
+        $appInstance = $appInstance->fresh();
+
+        if (
+            $appInstance?->status !== PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED
+            || $this->registration->refresh()->status !== UserRemoteRegistrationStatusEnum::PROCESSING
+        ) {
+            return;
+        }
+
+        app(ProcessPolydockAppInstanceStatusChange::class)->handle(
+            new PolydockAppInstanceStatusChanged($appInstance, $appInstance->status),
+        );
+        $this->registration->refresh();
     }
 
     /**

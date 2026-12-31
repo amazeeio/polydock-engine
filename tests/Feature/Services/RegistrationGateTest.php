@@ -8,18 +8,22 @@ use App\Enums\RegistrationHoldReason;
 use App\Enums\UserRemoteRegistrationStatusEnum;
 use App\Filament\Admin\Resources\ApiTokenResource\Pages\ListApiTokens;
 use App\Filament\Admin\Resources\UserRemoteRegistrationResource\Pages\ListUserRemoteRegistrations;
+use App\Jobs\ProcessPolydockAppInstanceJobs\Create\PreCreateJob;
 use App\Jobs\ProcessUserRemoteRegistration;
+use App\Mail\AppInstanceReadyMail;
 use App\Models\PolydockAppInstance;
 use App\Models\PolydockStore;
 use App\Models\PolydockStoreApp;
 use App\Models\User;
 use App\Models\UserRemoteRegistration;
+use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
 use App\Services\RegistrationGate;
 use Database\Seeders\SuperAdminRoleSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\PersonalAccessToken;
 use Livewire\Livewire;
@@ -270,24 +274,42 @@ class RegistrationGateTest extends TestCase
         self::assertNotNull($this->process($registration)->polydock_app_instance_id);
     }
 
-    public function test_an_interrupted_signup_is_finished_later_without_a_new_slot(): void
+    public function test_an_interrupted_signup_is_finished_later_with_the_same_instance(): void
     {
         config(['polydock.registration.daily_cap' => 1]);
         $registration = $this->signUp('alpha@example.com');
-
-        // As if the worker had died between admission and allocation.
-        $registration->forceFill([
-            'polydock_app_instance_id' => null,
-            'status' => UserRemoteRegistrationStatusEnum::PENDING,
-        ])->saveQuietly();
-        PolydockAppInstance::query()->forceDelete();
+        $instance = PolydockAppInstance::query()->sole();
+        $this->interrupt($registration);
 
         $this->travel(11)->minutes();
         $this->release();
         Queue::assertPushed(ProcessUserRemoteRegistration::class, 1);
 
-        self::assertNotNull($this->process($registration)->polydock_app_instance_id);
+        self::assertSame($instance->id, $this->process($registration)->polydock_app_instance_id);
         self::assertSame(1, PolydockAppInstance::count());
+        Queue::assertPushed(PreCreateJob::class, 1);
+    }
+
+    public function test_an_interrupted_signup_completes_when_its_instance_is_already_ready(): void
+    {
+        Mail::fake();
+        $registration = $this->signUp('alpha@example.com');
+        $this->interrupt($registration);
+        PolydockAppInstance::query()->update(['status' => PolydockAppInstanceStatus::RUNNING_HEALTHY_CLAIMED]);
+
+        self::assertSame(UserRemoteRegistrationStatusEnum::SUCCESS, $this->process($registration)->status);
+        Mail::assertQueued(AppInstanceReadyMail::class, 1);
+    }
+
+    /**
+     * As if the worker had died after allocating the instance, before linking it.
+     */
+    private function interrupt(UserRemoteRegistration $registration): void
+    {
+        $registration->forceFill([
+            'polydock_app_instance_id' => null,
+            'status' => UserRemoteRegistrationStatusEnum::PENDING,
+        ])->saveQuietly();
     }
 
     public function test_slack_is_alerted_once_per_flood(): void

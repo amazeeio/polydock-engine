@@ -88,6 +88,23 @@ class UserGroupAllocationTest extends TestCase
         $this->assertSame($otherGroup->id, $second->user_group_id);
     }
 
+    public function test_the_same_allocation_key_returns_the_same_instance(): void
+    {
+        $created = $this->group->getNewAppInstanceForThisApp($this->storeApp, allocationKey: 'signup-1');
+        self::assertSame($created->id, $this->group->getNewAppInstanceForThisApp($this->storeApp, allocationKey: 'signup-1')->id);
+
+        // Interrupted right after taking an instance from the pool.
+        $pooled = $this->seedUnallocatedInstance();
+        PolydockAppInstance::query()->whereKey($pooled->id)->update([
+            'allocation_lock' => 'signup-2',
+            'user_group_id' => $this->group->id,
+        ]);
+        $recovered = $this->group->getNewAppInstanceForThisApp($this->storeApp, allocationKey: 'signup-2');
+
+        self::assertSame($pooled->id, $recovered->id);
+        self::assertSame(PolydockAppInstanceStatus::PENDING_POLYDOCK_CLAIM, $recovered->fresh()?->status);
+    }
+
     public function test_custom_named_instances_bypass_the_pool(): void
     {
         $pooled = $this->seedUnallocatedInstance();
