@@ -335,12 +335,11 @@ class PolydockAppInstanceResource extends Resource
             ->requiresConfirmation()
             ->modalDescription($protect
                 ? 'Polydock will not remove, purge, deploy, reconfigure, run commands in or email these instances until the protection is removed.'
-                : 'Ended trials and failed instances can then be removed by the next scheduled run.')
+                : 'Work that was waiting, including removals, starts again now. Ended trials and failed instances can be removed by the next scheduled run.')
             ->action(function (Collection $records) use ($protect): void {
                 foreach ($records as $record) {
                     /** @var PolydockAppInstance $record */
-                    $record->is_protected = $protect;
-                    $record->save();
+                    $record->setProtected($protect);
 
                     activity('audit')
                         ->performedOn($record)

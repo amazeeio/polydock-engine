@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Events\PolydockAppInstanceCreatedWithNewStatus;
 use App\Events\PolydockAppInstanceStatusChanged;
+use App\Listeners\ProcessPolydockAppInstanceStatusChange;
 use App\Polydock\Core\Enums\PolydockAppInstanceStatus;
 use App\Polydock\Core\PolydockAppInstanceInterface;
 use App\Polydock\Core\PolydockAppInterface;
@@ -462,7 +463,9 @@ class PolydockAppInstance extends Model implements PolydockAppInstanceInterface
         });
 
         static::saving(function (self $instance): void {
-            if ($instance->exists && $instance->isDirty('status') && $instance->is_protected && self::isBlockedWhileProtected($instance->status)) {
+            // Read from the database: this copy may have been loaded before the instance was protected.
+            if ($instance->exists && $instance->isDirty('status') && self::isBlockedWhileProtected($instance->status)
+                && self::withTrashed()->whereKey($instance->id)->where('is_protected', true)->lockForUpdate()->first() !== null) {
                 throw new ConflictHttpException("App instance {$instance->id} is protected and cannot change to {$instance->status->value}.");
             }
         });
@@ -1049,6 +1052,20 @@ class PolydockAppInstance extends Model implements PolydockAppInstanceInterface
     public function isRedeployEligible(): bool
     {
         return in_array($this->status, self::$redeployEligibleStatuses, true) && ! $this->is_protected;
+    }
+
+    /**
+     * Leaves updated_at alone, because the failed instance sweep counts its retention days from it.
+     */
+    public function setProtected(bool $protected): void
+    {
+        $this->is_protected = $protected;
+        self::withoutTimestamps(fn (): bool => $this->save());
+
+        // Jobs that came up while it was protected were dropped, so queue the next step again.
+        if (! $protected && in_array($this->status, [...self::$pendingStatuses, ...self::$completedStatuses, PolydockAppInstanceStatus::PENDING_POLYDOCK_CLAIM], true)) {
+            resolve(ProcessPolydockAppInstanceStatusChange::class)->handle(new PolydockAppInstanceStatusChanged($this, $this->status));
+        }
     }
 
     /**

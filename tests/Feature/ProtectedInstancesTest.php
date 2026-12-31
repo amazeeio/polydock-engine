@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Filament\Admin\Resources\PolydockAppInstanceResource\Pages\ListPolydockAppInstances;
 use App\Filament\Admin\Resources\PolydockAppInstanceResource\Pages\ViewPolydockAppInstance;
+use App\Jobs\ProcessPolydockAppInstanceJobs\Purge\ProcessProjectPurgeJob;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Remove\RemoveJob;
 use App\Jobs\ProcessPolydockAppInstanceJobs\Trial\ProcessTrialCompleteStageRemovalJob;
 use App\Models\PolydockAppInstance;
@@ -206,6 +207,29 @@ class ProtectedInstancesTest extends TestCase
             'purge' => [PolydockAppInstanceStatus::PENDING_PURGE],
             'deploy' => [PolydockAppInstanceStatus::PENDING_DEPLOY],
         ];
+    }
+
+    public function test_a_copy_loaded_before_the_protection_cannot_be_removed(): void
+    {
+        $stale = $this->makeInstance(false);
+        PolydockAppInstance::findOrFail($stale->id)->setProtected(true);
+
+        $this->expectException(ConflictHttpException::class);
+        $stale->setStatus(PolydockAppInstanceStatus::PENDING_PRE_REMOVE)->save();
+    }
+
+    public function test_removing_protection_queues_waiting_work_and_keeps_the_failure_age(): void
+    {
+        $purge = $this->makeInstance(true, PolydockAppInstanceStatus::PENDING_PURGE);
+        $failed = $this->makeInstance(true, PolydockAppInstanceStatus::POLYDOCK_CLAIM_FAILED);
+        $age = $failed->refresh()->updated_at;
+
+        $purge->setProtected(false);
+        $failed->setProtected(false);
+
+        Queue::assertPushed(ProcessProjectPurgeJob::class, 1);
+        self::assertEquals($age, $failed->refresh()->updated_at);
+        self::assertFalse($failed->is_protected);
     }
 
     public function test_jobs_queued_earlier_are_skipped(): void
