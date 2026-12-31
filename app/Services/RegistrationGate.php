@@ -140,7 +140,8 @@ class RegistrationGate
                 return RegistrationHoldReason::TOKEN_REVOKED;
             }
 
-            $tokenReasons = [RegistrationHoldReason::TOKEN_DAILY_CAP, RegistrationHoldReason::TOKEN_WEEKLY_CAP];
+            // Signups held by a pause came first, so they count as waiting too.
+            $tokenReasons = [RegistrationHoldReason::PAUSED, RegistrationHoldReason::TOKEN_DAILY_CAP, RegistrationHoldReason::TOKEN_WEEKLY_CAP];
 
             if ($this->capReached($token->getAttribute('daily_registration_cap'), now()->subDay(), $registration, $tokenReasons, $registration->api_token_id)) {
                 return RegistrationHoldReason::TOKEN_DAILY_CAP;
@@ -151,7 +152,6 @@ class RegistrationGate
             }
         }
 
-        // Signups held by a pause came first, so they count as waiting too.
         $systemReasons = [RegistrationHoldReason::PAUSED, RegistrationHoldReason::DAILY_CAP, RegistrationHoldReason::WEEKLY_CAP];
 
         if ($this->capReached($limits->effective('daily_cap'), now()->subDay(), $registration, $systemReasons)) {
